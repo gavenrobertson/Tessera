@@ -7,6 +7,8 @@
 #include <charconv>
 #include <cmath>
 #include <format>
+#include <initializer_list>
+#include <optional>
 #include <utility>
 
 namespace tessera::cot {
@@ -110,21 +112,46 @@ private:
     std::vector<Issue>& issues_;
 };
 
+std::vector<Attribute> other_attributes(pugi::xml_node node, std::initializer_list<std::string_view> modelled) {
+    std::vector<Attribute> out;
+    for (const auto a : node.attributes()) {
+        if (std::find(modelled.begin(), modelled.end(), std::string_view(a.name())) == modelled.end()) {
+            out.push_back({a.name(), a.value()});
+        }
+    }
+    return out;
+}
+
+void write_attributes(pugi::xml_node node, const std::vector<Attribute>& attrs) {
+    for (const auto& a : attrs) node.append_attribute(a.name.c_str()) = a.value.c_str();
+}
+
+void set_if(pugi::xml_node node, const char* name, const std::string& value, bool present) {
+    if (present) node.append_attribute(name) = value.c_str();
+}
+
 Detail read_detail(pugi::xml_node node, Reader& r) {
     Detail d;
     for (const auto child : node.children()) {
         if (child.type() != pugi::node_element) continue;
         const std::string_view name = child.name();
         if (name == "contact" && !d.contact) {
-            Contact c{child.attribute("callsign").value(), std::nullopt};
+            Contact c{child.attribute("callsign").value(), std::nullopt, other_attributes(child, {"callsign", "endpoint"})};
             if (const auto ep = child.attribute("endpoint")) c.endpoint = ep.value();
             d.contact = std::move(c);
         } else if (name == "__group" && !d.group) {
-            d.group = Group{child.attribute("name").value(), child.attribute("role").value()};
+            d.group = Group{child.attribute("name").value(), child.attribute("role").value(),
+                            other_attributes(child, {"name", "role"})};
         } else if (name == "track" && !d.track) {
-            d.track = Track{r.number(child, "course", 0.0), r.number(child, "speed", 0.0)};
+            d.track = Track{r.number(child, "course", 0.0), r.number(child, "speed", 0.0),
+                            other_attributes(child, {"course", "speed"})};
         } else if (name == "remarks" && !d.remarks) {
-            d.remarks = child.text().get();
+            Remarks rem;
+            for (const auto part : child.children()) {
+                if (part.type() == pugi::node_pcdata || part.type() == pugi::node_cdata) rem.text += part.value();
+            }
+            rem.other = other_attributes(child, {});
+            d.remarks = std::move(rem);
         } else {
             StringWriter w;
             child.print(w, "", pugi::format_raw);
@@ -142,23 +169,75 @@ void write_detail(pugi::xml_node event, const Detail& d) {
         auto c = node.append_child("contact");
         c.append_attribute("callsign") = d.contact->callsign.c_str();
         if (d.contact->endpoint) c.append_attribute("endpoint") = d.contact->endpoint->c_str();
+        write_attributes(c, d.contact->other);
     }
     if (d.group) {
         auto g = node.append_child("__group");
-        g.append_attribute("name") = d.group->name.c_str();
-        g.append_attribute("role") = d.group->role.c_str();
+        set_if(g, "name", d.group->name, !d.group->name.empty());
+        set_if(g, "role", d.group->role, !d.group->role.empty());
+        write_attributes(g, d.group->other);
     }
     if (d.track) {
         auto t = node.append_child("track");
         t.append_attribute("course") = from_double(d.track->course).c_str();
         t.append_attribute("speed") = from_double(d.track->speed).c_str();
+        write_attributes(t, d.track->other);
     }
-    if (d.remarks) node.append_child("remarks").text() = d.remarks->c_str();
+    if (d.remarks) {
+        auto rem = node.append_child("remarks");
+        write_attributes(rem, d.remarks->other);
+        if (!d.remarks->text.empty()) rem.text() = d.remarks->text.c_str();
+    }
     for (const auto& raw : d.extra) {
         // A fragment that doesn't parse is dropped rather than corrupting
         // the whole message.
         (void)node.append_buffer(raw.data(), raw.size());
     }
+}
+
+// XML 1.0 allows tab, newline and carriage return, but no other C0 control
+// character, even as a character reference. pugixml decodes them anyway.
+bool has_forbidden_control(std::string_view s) {
+    return std::any_of(s.begin(), s.end(), [](char c) {
+        const auto u = static_cast<unsigned char>(c);
+        return u < 0x20 && u != '\t' && u != '\n' && u != '\r';
+    });
+}
+
+// Checks the whole document for things pugixml accepts but other XML
+// parsers (including TAK Server's) reject. Returns a message, or nothing.
+std::optional<std::string> document_problem(const pugi::xml_document& doc) {
+    int roots = 0;
+    for (const auto n : doc.children()) {
+        if (n.type() == pugi::node_element) ++roots;
+        if (n.type() == pugi::node_pcdata || n.type() == pugi::node_cdata) return "text outside the root element";
+    }
+    if (roots > 1) return "more than one root element";
+
+    std::vector<pugi::xml_node> stack{doc.document_element()};
+    std::vector<std::string_view> names;
+    while (!stack.empty()) {
+        const auto node = stack.back();
+        stack.pop_back();
+        if (node.type() == pugi::node_pcdata || node.type() == pugi::node_cdata) {
+            if (has_forbidden_control(node.value())) return "a control character XML doesn't allow";
+            continue;
+        }
+        if (node.type() != pugi::node_element) continue;
+        names.clear();
+        for (const auto a : node.attributes()) {
+            if (has_forbidden_control(a.value())) {
+                return std::format("a control character XML doesn't allow in {}.{}", node.name(), a.name());
+            }
+            names.emplace_back(a.name());
+        }
+        std::sort(names.begin(), names.end());
+        if (const auto dup = std::adjacent_find(names.begin(), names.end()); dup != names.end()) {
+            return std::format("<{}> repeats the '{}' attribute", node.name(), *dup);
+        }
+        for (const auto child : node.children()) stack.push_back(child);
+    }
+    return std::nullopt;
 }
 
 // Second-letter affiliation and third-letter battle dimension of an "a-" atom.
@@ -251,6 +330,10 @@ ParseResult parse(std::string_view xml) {
     const auto loaded = doc.load_buffer(xml.data(), xml.size(), pugi::parse_default, pugi::encoding_utf8);
     if (!loaded) {
         r.error("xml", std::format("malformed XML at byte {}: {}", loaded.offset, loaded.description()));
+        return result;
+    }
+    if (const auto problem = document_problem(doc)) {
+        r.error("xml", "the document has " + *problem);
         return result;
     }
     const auto ev = doc.document_element();
@@ -382,7 +465,7 @@ Event make_position_report(std::string uid, std::string callsign, double lat, do
     e.stale = at + stale_after;
     e.point.lat = lat;
     e.point.lon = lon;
-    e.detail.contact = Contact{std::move(callsign), std::nullopt};
+    e.detail.contact = Contact{std::move(callsign), std::nullopt, {}};
     return e;
 }
 

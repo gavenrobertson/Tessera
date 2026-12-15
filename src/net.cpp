@@ -1,19 +1,23 @@
 #include "tessera/net.hpp"
 
 #include <arpa/inet.h>
+#include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
+#include <pthread.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <charconv>
+#include <climits>
+#include <csignal>
 #include <cstring>
 #include <format>
 #include <stdexcept>
-#include <system_error>
 #include <utility>
 
 #if TESSERA_HAS_TLS
@@ -26,6 +30,9 @@ namespace tessera::net {
 namespace {
 
 using namespace std::chrono;
+
+constexpr auto connect_timeout = seconds{10};
+constexpr auto send_timeout = seconds{30};
 
 [[noreturn]] void fail(const std::string& what) {
     throw std::runtime_error(std::format("{}: {}", what, std::strerror(errno)));
@@ -55,15 +62,25 @@ private:
     int fd_;
 };
 
-// Waits until fd is readable. False on timeout.
-bool wait_readable(int fd, milliseconds timeout) {
-    pollfd p{fd, POLLIN, 0};
+milliseconds left_until(steady_clock::time_point deadline) {
+    return std::max(milliseconds{0}, duration_cast<milliseconds>(deadline - steady_clock::now()));
+}
+
+// Waits for `events` on fd until the deadline. False on timeout.
+bool wait_for(int fd, short events, steady_clock::time_point deadline) {
     while (true) {
-        const int n = ::poll(&p, 1, static_cast<int>(timeout.count()));
+        pollfd p{fd, events, 0};
+        const auto left = std::min<long long>(left_until(deadline).count(), INT_MAX);
+        const int n = ::poll(&p, 1, static_cast<int>(left));
         if (n > 0) return true;
         if (n == 0) return false;
         if (errno != EINTR) fail("poll");
     }
+}
+
+void set_nonblocking(int fd) {
+    const int flags = ::fcntl(fd, F_GETFL, 0);
+    if (flags < 0 || ::fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0) fail("fcntl");
 }
 
 in_addr ipv4(const std::string& text, const char* what) {
@@ -124,7 +141,7 @@ public:
     }
 
     std::optional<std::string> receive(milliseconds timeout) override {
-        if (!wait_readable(sock_.get(), timeout)) return std::nullopt;
+        if (!wait_for(sock_.get(), POLLIN, steady_clock::now() + timeout)) return std::nullopt;
         std::string buf(65536, '\0');
         const auto n = ::recv(sock_.get(), buf.data(), buf.size(), 0);
         if (n < 0) fail("recv");
@@ -137,6 +154,8 @@ private:
     sockaddr_in dest_{};
 };
 
+// Connects with a deadline and returns a non-blocking socket, so no later
+// read or write can stall past the timeout its caller asked for.
 Socket tcp_connect(const Endpoint& ep) {
     addrinfo hints{};
     hints.ai_family = AF_UNSPEC;
@@ -148,15 +167,28 @@ Socket tcp_connect(const Endpoint& ep) {
     }
     std::unique_ptr<addrinfo, decltype(&::freeaddrinfo)> list(found, &::freeaddrinfo);
 
-    int last_errno = 0;
+    const auto deadline = steady_clock::now() + connect_timeout;
+    int last_errno = ETIMEDOUT;
     for (auto* ai = found; ai != nullptr; ai = ai->ai_next) {
         Socket s(::socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol));
         if (s.get() < 0) continue;
 #ifdef SO_NOSIGPIPE
         set_option(s.get(), SOL_SOCKET, SO_NOSIGPIPE, 1, "SO_NOSIGPIPE");
 #endif
+        set_nonblocking(s.get());
         if (::connect(s.get(), ai->ai_addr, ai->ai_addrlen) == 0) return s;
-        last_errno = errno;
+        if (errno != EINPROGRESS) {
+            last_errno = errno;
+            continue;
+        }
+        if (!wait_for(s.get(), POLLOUT, deadline)) {
+            last_errno = ETIMEDOUT;
+            break;
+        }
+        int err = 0;
+        socklen_t len = sizeof err;
+        if (::getsockopt(s.get(), SOL_SOCKET, SO_ERROR, &err, &len) == 0 && err == 0) return s;
+        last_errno = err;
     }
     errno = last_errno;
     fail(std::format("can't connect to {}:{}", ep.host, ep.port));
@@ -165,7 +197,7 @@ Socket tcp_connect(const Endpoint& ep) {
 #ifdef MSG_NOSIGNAL
 constexpr int send_flags = MSG_NOSIGNAL;
 #else
-constexpr int send_flags = 0;
+constexpr int send_flags = 0;  // SO_NOSIGPIPE is set on the socket instead
 #endif
 
 class Tcp final : public Connection {
@@ -173,13 +205,16 @@ public:
     explicit Tcp(const Endpoint& ep) : sock_(tcp_connect(ep)) {}
 
     void send(std::string_view message) override {
+        const auto deadline = steady_clock::now() + send_timeout;
         while (!message.empty()) {
             const auto n = ::send(sock_.get(), message.data(), message.size(), send_flags);
-            if (n < 0) {
-                if (errno == EINTR) continue;
+            if (n >= 0) {
+                message.remove_prefix(static_cast<std::size_t>(n));
+            } else if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                if (!wait_for(sock_.get(), POLLOUT, deadline)) throw std::runtime_error("send timed out");
+            } else if (errno != EINTR) {
                 fail("send");
             }
-            message.remove_prefix(static_cast<std::size_t>(n));
         }
     }
 
@@ -187,16 +222,17 @@ public:
         const auto deadline = steady_clock::now() + timeout;
         while (true) {
             if (auto msg = framer_.next()) return msg;
-            const auto left = duration_cast<milliseconds>(deadline - steady_clock::now());
-            if (left.count() <= 0 || !wait_readable(sock_.get(), left)) return std::nullopt;
             std::array<char, 8192> buf{};
             const auto n = ::recv(sock_.get(), buf.data(), buf.size(), 0);
-            if (n < 0) {
-                if (errno == EINTR) continue;
+            if (n > 0) {
+                framer_.feed({buf.data(), static_cast<std::size_t>(n)});
+            } else if (n == 0) {
+                throw std::runtime_error("connection closed by server");
+            } else if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                if (!wait_for(sock_.get(), POLLIN, deadline)) return std::nullopt;
+            } else if (errno != EINTR) {
                 fail("recv");
             }
-            if (n == 0) throw std::runtime_error("connection closed by server");
-            framer_.feed({buf.data(), static_cast<std::size_t>(n)});
         }
     }
 
@@ -207,12 +243,52 @@ private:
 
 #if TESSERA_HAS_TLS
 
+// OpenSSL writes to the socket without MSG_NOSIGNAL, so a peer that hangs up
+// would raise SIGPIPE and kill the process. macOS has SO_NOSIGPIPE on the
+// socket; elsewhere, block the signal for the duration of the call and
+// swallow any SIGPIPE it raised.
+class SigpipeGuard {
+#ifndef SO_NOSIGPIPE
+public:
+    SigpipeGuard() {
+        sigemptyset(&pipe_);
+        sigaddset(&pipe_, SIGPIPE);
+        sigset_t pending;
+        sigpending(&pending);
+        was_pending_ = sigismember(&pending, SIGPIPE) == 1;
+        pthread_sigmask(SIG_BLOCK, &pipe_, &old_);
+    }
+    ~SigpipeGuard() {
+        if (!was_pending_) {
+            sigset_t pending;
+            sigpending(&pending);
+            if (sigismember(&pending, SIGPIPE) == 1) {
+                const timespec zero{0, 0};
+                while (sigtimedwait(&pipe_, nullptr, &zero) == -1 && errno == EINTR) {
+                }
+            }
+        }
+        pthread_sigmask(SIG_SETMASK, &old_, nullptr);
+    }
+    SigpipeGuard(const SigpipeGuard&) = delete;
+    SigpipeGuard& operator=(const SigpipeGuard&) = delete;
+
+private:
+    sigset_t pipe_{};
+    sigset_t old_{};
+    bool was_pending_ = false;
+#endif
+};
+
 std::string openssl_error(const std::string& what) {
+    const int saved_errno = errno;
     const unsigned long code = ERR_get_error();
     std::array<char, 256> buf{};
     if (code != 0) ERR_error_string_n(code, buf.data(), buf.size());
     ERR_clear_error();
-    return std::format("{}: {}", what, code != 0 ? buf.data() : "unknown TLS error");
+    if (code != 0) return std::format("{}: {}", what, buf.data());
+    // No OpenSSL error queued: the socket itself failed (e.g. peer hung up).
+    return std::format("{}: {}", what, saved_errno != 0 ? std::strerror(saved_errno) : "connection closed");
 }
 
 int password_callback(char* buf, int size, int /*rwflag*/, void* userdata) {
@@ -220,6 +296,12 @@ int password_callback(char* buf, int size, int /*rwflag*/, void* userdata) {
     const auto n = std::min(static_cast<std::size_t>(size), pw->size());
     std::memcpy(buf, pw->data(), n);
     return static_cast<int>(n);
+}
+
+bool is_ip_literal(const std::string& host) {
+    std::array<unsigned char, 16> buf{};
+    return ::inet_pton(AF_INET, host.c_str(), buf.data()) == 1 ||
+           ::inet_pton(AF_INET6, host.c_str(), buf.data()) == 1;
 }
 
 class Tls final : public Connection {
@@ -256,8 +338,7 @@ public:
         SSL* ssl = ssl_.get();
         SSL_set_fd(ssl, sock_.get());
 
-        in_addr probe{};
-        const bool is_ip = ::inet_pton(AF_INET, ep.host.c_str(), &probe) == 1;
+        const bool is_ip = is_ip_literal(ep.host);
         if (!is_ip) SSL_set_tlsext_host_name(ssl, ep.host.c_str());
         if (opt.verify_hostname) {
             const int ok = is_ip ? X509_VERIFY_PARAM_set1_ip_asc(SSL_get0_param(ssl), ep.host.c_str())
@@ -265,23 +346,34 @@ public:
             if (ok != 1) throw std::runtime_error(openssl_error("can't set expected host name"));
         }
 
-        if (SSL_connect(ssl) != 1) {
-            const long verify = SSL_get_verify_result(ssl);
-            if (verify != X509_V_OK) {
-                throw std::runtime_error(std::format("TLS handshake with {}:{} failed: {}", ep.host, ep.port,
-                                                     X509_verify_cert_error_string(verify)));
+        const auto deadline = steady_clock::now() + connect_timeout;
+        while (true) {
+            const SigpipeGuard guard;
+            const int rc = SSL_connect(ssl);
+            if (rc == 1) break;
+            if (!wait_after(rc, deadline)) {
+                const long verify = SSL_get_verify_result(ssl);
+                if (verify != X509_V_OK) {
+                    throw std::runtime_error(std::format("TLS handshake with {}:{} failed: {}", ep.host,
+                                                         ep.port, X509_verify_cert_error_string(verify)));
+                }
+                throw std::runtime_error(
+                    openssl_error(std::format("TLS handshake with {}:{} failed or timed out", ep.host, ep.port)));
             }
-            throw std::runtime_error(openssl_error(std::format("TLS handshake with {}:{} failed", ep.host, ep.port)));
         }
     }
 
     void send(std::string_view message) override {
+        const auto deadline = steady_clock::now() + send_timeout;
         while (!message.empty()) {
+            const SigpipeGuard guard;
             std::size_t written = 0;
-            if (SSL_write_ex(ssl_.get(), message.data(), message.size(), &written) != 1) {
-                throw std::runtime_error(openssl_error("TLS write failed"));
+            const int rc = SSL_write_ex(ssl_.get(), message.data(), message.size(), &written);
+            if (rc == 1) {
+                message.remove_prefix(written);
+            } else if (!wait_after(rc, deadline)) {
+                throw std::runtime_error(openssl_error("TLS write failed or timed out"));
             }
-            message.remove_prefix(written);
         }
     }
 
@@ -289,24 +381,37 @@ public:
         const auto deadline = steady_clock::now() + timeout;
         while (true) {
             if (auto msg = framer_.next()) return msg;
-            // Data may already be decrypted and waiting inside OpenSSL.
-            if (SSL_pending(ssl_.get()) == 0) {
-                const auto left = duration_cast<milliseconds>(deadline - steady_clock::now());
-                if (left.count() <= 0 || !wait_readable(sock_.get(), left)) return std::nullopt;
-            }
+            const SigpipeGuard guard;
             std::array<char, 8192> buf{};
             std::size_t n = 0;
-            if (SSL_read_ex(ssl_.get(), buf.data(), buf.size(), &n) != 1) {
-                const int err = SSL_get_error(ssl_.get(), 0);
-                if (err == SSL_ERROR_WANT_READ || err == SSL_ERROR_WANT_WRITE) continue;
-                if (err == SSL_ERROR_ZERO_RETURN) throw std::runtime_error("connection closed by server");
+            const int rc = SSL_read_ex(ssl_.get(), buf.data(), buf.size(), &n);
+            if (rc == 1) {
+                framer_.feed({buf.data(), n});
+                continue;
+            }
+            const int err = SSL_get_error(ssl_.get(), rc);
+            if (err == SSL_ERROR_ZERO_RETURN) throw std::runtime_error("connection closed by server");
+            if (err != SSL_ERROR_WANT_READ && err != SSL_ERROR_WANT_WRITE) {
                 throw std::runtime_error(openssl_error("TLS read failed"));
             }
-            framer_.feed({buf.data(), n});
+            if (!wait_after(rc, deadline)) return std::nullopt;
         }
     }
 
 private:
+    // After a non-blocking SSL call that didn't finish, waits until it can
+    // make progress. False on a real error or when the deadline passes.
+    bool wait_after(int rc, steady_clock::time_point deadline) {
+        switch (SSL_get_error(ssl_.get(), rc)) {
+            case SSL_ERROR_WANT_READ:
+                return wait_for(sock_.get(), POLLIN, deadline);
+            case SSL_ERROR_WANT_WRITE:
+                return wait_for(sock_.get(), POLLOUT, deadline);
+            default:
+                return false;
+        }
+    }
+
     std::string password_;
     std::unique_ptr<SSL_CTX, decltype(&SSL_CTX_free)> ctx_;
     Socket sock_;
@@ -316,19 +421,92 @@ private:
 
 #endif  // TESSERA_HAS_TLS
 
-bool starts_tag(std::string_view buf, std::size_t pos, std::string_view tag) {
-    if (buf.compare(pos, tag.size(), tag) != 0) return false;
+// Whether buf at pos starts with pattern: yes, no, or "can't tell yet"
+// because the buffer ends partway through it.
+enum class Match { yes, no, incomplete };
+
+Match match_at(std::string_view buf, std::size_t pos, std::string_view pattern) {
+    const auto avail = buf.size() - pos;
+    if (avail < pattern.size()) {
+        return pattern.starts_with(buf.substr(pos)) ? Match::incomplete : Match::no;
+    }
+    return buf.compare(pos, pattern.size(), pattern) == 0 ? Match::yes : Match::no;
+}
+
+// Like match_at, but the name must end there: "<event" matches "<event "
+// and "<event>", not "<events>".
+Match match_tag(std::string_view buf, std::size_t pos, std::string_view tag) {
+    const auto m = match_at(buf, pos, tag);
+    if (m != Match::yes) return m;
     const auto after = pos + tag.size();
-    if (after >= buf.size()) return true;  // can't tell yet; treat as a match
+    if (after == buf.size()) return Match::incomplete;
     const char c = buf[after];
-    return c == ' ' || c == '>' || c == '/' || c == '\t' || c == '\r' || c == '\n';
+    const bool ends = c == ' ' || c == '>' || c == '/' || c == '\t' || c == '\r' || c == '\n';
+    return ends ? Match::yes : Match::no;
+}
+
+// Index of the '>' that closes the tag starting at pos, skipping quoted
+// attribute values. npos if the buffer ends first.
+std::size_t tag_end(std::string_view buf, std::size_t pos) {
+    char quote = 0;
+    for (auto i = pos + 1; i < buf.size(); ++i) {
+        const char c = buf[i];
+        if (quote != 0) {
+            if (c == quote) quote = 0;
+        } else if (c == '"' || c == '\'') {
+            quote = c;
+        } else if (c == '>') {
+            return i;
+        }
+    }
+    return std::string_view::npos;
+}
+
+// One past the end of the event that starts at `start`, or npos if it isn't
+// all here yet. Skips comments, CDATA and processing instructions, so a
+// "</event>" inside remarks text doesn't end the frame early.
+std::size_t event_end(std::string_view buf, std::size_t start) {
+    constexpr auto npos = std::string_view::npos;
+    int depth = 0;
+    std::size_t i = start;
+    while ((i = buf.find('<', i)) != npos) {
+        for (const auto& [open, close] : {std::pair{"<![CDATA[", "]]>"}, std::pair{"<!--", "-->"},
+                                          std::pair{"<?", "?>"}}) {
+            const auto m = match_at(buf, i, open);
+            if (m == Match::incomplete) return npos;
+            if (m == Match::yes) {
+                const auto e = buf.find(close, i + std::string_view(open).size());
+                if (e == npos) return npos;
+                i = e + std::string_view(close).size();
+                goto next_tag;
+            }
+        }
+        {
+            const auto close = match_tag(buf, i, "</event");
+            const auto open = match_tag(buf, i, "<event");
+            if (close == Match::incomplete || open == Match::incomplete) return npos;
+            const auto e = tag_end(buf, i);
+            if (e == npos) return npos;
+            if (close == Match::yes) {
+                if (--depth == 0) return e + 1;
+            } else if (open == Match::yes && buf[e - 1] != '/') {
+                ++depth;
+            } else if (open == Match::yes && depth == 0) {
+                return e + 1;  // a self-closing <event .../>
+            }
+            i = e + 1;
+        }
+    next_tag:;
+    }
+    return npos;
 }
 
 }  // namespace
 
 std::string Endpoint::to_string() const {
     const char* scheme = kind == Kind::multicast ? "mcast" : kind == Kind::tcp ? "tcp" : "tls";
-    return std::format("{}://{}:{}", scheme, host, port);
+    const bool v6 = host.find(':') != std::string::npos;
+    return std::format("{}://{}{}{}:{}", scheme, v6 ? "[" : "", host, v6 ? "]" : "", port);
 }
 
 std::optional<Endpoint> parse_endpoint(std::string_view text) {
@@ -352,18 +530,38 @@ std::optional<Endpoint> parse_endpoint(std::string_view text) {
     }
 
     auto rest = text.substr(sep + 3);
-    if (const auto colon = rest.rfind(':'); colon != std::string_view::npos) {
-        const auto port_text = rest.substr(colon + 1);
+    std::string_view host;
+    std::string_view port_text;
+    if (rest.starts_with('[')) {  // [IPv6]:port
+        const auto close = rest.find(']');
+        if (close == std::string_view::npos) return std::nullopt;
+        host = rest.substr(1, close - 1);
+        const auto after = rest.substr(close + 1);
+        if (!after.empty()) {
+            if (after.front() != ':') return std::nullopt;
+            port_text = after.substr(1);
+            if (port_text.empty()) return std::nullopt;
+        }
+    } else if (std::count(rest.begin(), rest.end(), ':') > 1) {
+        host = rest;  // a bare IPv6 address; brackets are needed to add a port
+    } else if (const auto colon = rest.find(':'); colon != std::string_view::npos) {
+        host = rest.substr(0, colon);
+        port_text = rest.substr(colon + 1);
+        if (port_text.empty()) return std::nullopt;
+    } else {
+        host = rest;
+    }
+
+    if (!port_text.empty()) {
         unsigned value = 0;
         const auto [ptr, ec] = std::from_chars(port_text.data(), port_text.data() + port_text.size(), value);
         if (ec != std::errc{} || ptr != port_text.data() + port_text.size() || value == 0 || value > 65535) {
             return std::nullopt;
         }
         ep.port = static_cast<std::uint16_t>(value);
-        rest = rest.substr(0, colon);
     }
-    if (rest.empty()) return std::nullopt;
-    ep.host = std::string(rest);
+    if (host.empty()) return std::nullopt;
+    ep.host = std::string(host);
     return ep;
 }
 
@@ -388,46 +586,49 @@ std::unique_ptr<Connection> connect(const Endpoint& ep, const Options& opt) {
 void StreamFramer::feed(std::string_view bytes) { buf_.append(bytes); }
 
 std::optional<std::string> StreamFramer::next() {
-    // Find the start of the next event, ignoring anything before it
-    // (keep-alive whitespace, stray bytes).
-    std::size_t start = std::string::npos;
-    for (auto pos = buf_.find("<event"); pos != std::string::npos; pos = buf_.find("<event", pos + 1)) {
-        if (starts_tag(buf_, pos, "<event")) {
-            start = pos;
-            break;
+    while (true) {
+        // Find the start of the next event, ignoring anything before it
+        // (keep-alive whitespace, stray bytes).
+        std::size_t start = std::string::npos;
+        for (auto pos = buf_.find("<event"); pos != std::string::npos; pos = buf_.find("<event", pos + 1)) {
+            if (match_tag(buf_, pos, "<event") != Match::no) {
+                start = pos;
+                break;
+            }
         }
-    }
-    if (start == std::string::npos) {
-        // Nothing to return yet. Keep a declaration that may belong to the
-        // next event, or a "<" that may be the start of "<event", and drop
-        // the rest.
-        auto keep = buf_.rfind("<?xml");
-        if (keep == std::string::npos) keep = buf_.rfind('<');
-        if (keep == std::string::npos || buf_.size() - keep > max_) keep = buf_.size();
-        buf_.erase(0, keep);
-        return std::nullopt;
-    }
-    // Keep an XML declaration that directly precedes the event.
-    std::size_t begin = start;
-    if (const auto decl = buf_.rfind("<?xml", start); decl != std::string::npos) {
-        const auto decl_end = buf_.find("?>", decl);
-        if (decl_end != std::string::npos && buf_.find_first_not_of(" \t\r\n", decl_end + 2) == start) begin = decl;
-    }
+        if (start == std::string::npos) {
+            // Keep a declaration that may belong to the next event, or a "<"
+            // that may be the start of "<event", and drop the rest.
+            auto keep = buf_.rfind("<?xml");
+            if (keep == std::string::npos) keep = buf_.rfind('<');
+            if (keep == std::string::npos || buf_.size() - keep > max_) keep = buf_.size();
+            buf_.erase(0, keep);
+            return std::nullopt;
+        }
 
-    const auto close = buf_.find("</event>", start);
-    if (close == std::string::npos) {
-        // An event that never ends would otherwise grow the buffer forever.
-        if (buf_.size() - begin > max_) buf_.clear();
-        return std::nullopt;
-    }
-    const auto end = close + std::string_view("</event>").size();
-    if (end - begin > max_) {
+        // Keep an XML declaration that directly precedes the event.
+        std::size_t begin = start;
+        if (const auto decl = buf_.rfind("<?xml", start); decl != std::string::npos) {
+            const auto decl_end = buf_.find("?>", decl);
+            if (decl_end != std::string::npos && buf_.find_first_not_of(" \t\r\n", decl_end + 2) == start) {
+                begin = decl;
+            }
+        }
+
+        const auto end = event_end(buf_, start);
+        if (end == std::string::npos) {
+            // An event that never ends would otherwise grow the buffer forever.
+            if (buf_.size() - begin > max_) buf_.clear();
+            return std::nullopt;
+        }
+        if (end - begin > max_) {  // complete but too big: skip it
+            buf_.erase(0, end);
+            continue;
+        }
+        std::string message = buf_.substr(begin, end - begin);
         buf_.erase(0, end);
-        return next();
+        return message;
     }
-    std::string message = buf_.substr(begin, end - begin);
-    buf_.erase(0, end);
-    return message;
 }
 
 }  // namespace tessera::net

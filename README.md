@@ -43,7 +43,7 @@ if (!parsed.ok()) {
 
 The full example is in [`examples/position_report.cpp`](examples/position_report.cpp). The public API is in two headers: [`cot.hpp`](include/tessera/cot.hpp) for the model and [`net.hpp`](include/tessera/net.hpp) for networking.
 
-These detail elements are typed: `contact`, `__group`, `track` and `remarks`. Anything else in `<detail>` is kept as raw XML in `Detail::extra`.
+These detail elements are typed: `contact`, `__group`, `track` and `remarks`. Their other attributes (such as `phone`, or ATAK's `source` on remarks) are kept in `other`. Any other element in `<detail>` is kept as raw XML in `Detail::extra`.
 
 ## The tool
 
@@ -104,17 +104,36 @@ TAK Server usually starts forwarding other clients' traffic only after it has se
 
 ## How it's tested
 
-- 29 Catch2 test cases cover time parsing, real ATAK messages, every validation rule, round trips, escaping, stream framing (fed one byte at a time) and a TCP server that splits a message across reads.
+- 36 Catch2 test cases cover time parsing, real ATAK messages, every validation rule, round trips, escaping, stream framing (fed one byte at a time, with `</event>` hidden in CDATA and comments) and a TCP server that splits a message across reads.
 - The multicast loopback test sends and receives on a private group.
 - CI builds with `-Werror` on GCC, and runs the tests under AddressSanitizer and UBSan on Clang.
 - A libFuzzer target ([`tests/fuzz_parse.cpp`](tests/fuzz_parse.cpp)) checks that `parse` never crashes, and that anything it accepts survives a write and re-parse.
-- TLS was checked by hand against `openssl s_server` with mutual TLS: an encrypted client key, a wrong host name and a missing client certificate.
+- TLS was checked by hand against `openssl s_server` with mutual TLS. The cases: an encrypted client key, a wrong host name, a missing client certificate, a server that stays silent, and a server that hangs up mid-send.
+- An independent review found 10 issues, listed below. Each is fixed and has a regression test where one is practical.
 
 ## Security notes
 
 - pugixml doesn't process DTDs, so `<!ENTITY>` tricks (XXE, billion laughs) do nothing. A test checks this.
 - The stream framer caps a single message at 1 MiB, so a server that never closes `</event>` can't grow memory without limit.
 - Values are escaped on write, so a callsign can't inject markup.
+- A document with a second root element, a repeated attribute, or a control character that XML 1.0 forbids is rejected. Other parsers, TAK Server included, would read such a document differently.
+- `tessera listen` replaces control characters before printing, so a message on the mesh can't send terminal escape sequences or forge extra lines.
+- Sockets are non-blocking with deadlines. Connecting and the TLS handshake time out after 10 s, and a silent or half-open server can't hang `receive`. A peer that hangs up produces an error, not a SIGPIPE crash.
+
+## Review fixes
+
+An independent review of the first version found these. All are fixed:
+
+1. A quiet TLS 1.3 server could make `receive` block forever. The cause was session tickets read on a blocking socket.
+2. A TLS peer that hung up killed the process with SIGPIPE.
+3. `listen` printed control characters from the network straight to the terminal.
+4. Relaying dropped unmodelled attributes on `contact`, `__group`, `track` and `remarks`.
+5. `parse` accepted a second root element and repeated attributes.
+6. The stream framer split events on a `</event>` inside CDATA or a comment, and mishandled `<event/>`.
+7. CLI numbers like `nan` or `1e30` went through undefined float-to-int casts, and `send` sent messages that had failed validation.
+8. There was no connect or handshake timeout.
+9. IPv6 endpoints weren't parsed.
+10. The framer recursed once per oversized event.
 
 ## Not included
 

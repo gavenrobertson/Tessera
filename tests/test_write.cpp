@@ -35,7 +35,7 @@ TEST_CASE("escapes text so a callsign can't inject markup") {
     const auto back = parse(to_xml(e));
     REQUIRE(back.ok());
     CHECK(back.event->detail.contact->callsign == R"(A"/><evil x=")");
-    CHECK(back.event->detail.remarks == "<b>& more</b>");
+    CHECK(back.event->detail.remarks->text == "<b>& more</b>");
     CHECK(back.event->detail.extra.empty());
 }
 
@@ -43,4 +43,11 @@ TEST_CASE("an event with no detail writes no <detail>") {
     auto e = make_position_report("u-1", "x", 0, 0);
     e.detail = {};
     CHECK(to_xml(e).find("<detail") == std::string::npos);
+}
+
+TEST_CASE("doesn't invent group attributes that weren't there") {
+    auto e = make_position_report("u-1", "x", 0, 0);
+    e.detail.group = Group{"Cyan", "", {}};
+    const auto xml = to_xml(e);
+    CHECK(xml.find(R"(<__group name="Cyan"/>)") != std::string::npos);
 }

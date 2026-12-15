@@ -34,7 +34,7 @@ TEST_CASE("reads a real ATAK position report") {
 TEST_CASE("keeps remarks and unknown elements") {
     const auto r = parse(read_fixture("hostile_marker.xml"));
     REQUIRE(r.ok());
-    CHECK(r.event->detail.remarks == "Two vehicles, heading west on the access road.");
+    CHECK(r.event->detail.remarks->text == "Two vehicles, heading west on the access road.");
     REQUIRE(r.event->detail.extra.size() == 1);
     CHECK(r.event->detail.extra[0].find("relation=\"p-p\"") != std::string::npos);
 }
@@ -91,4 +91,40 @@ TEST_CASE("does not expand entities from a DOCTYPE") {
  start="2026-12-15T18:30:00Z" stale="2026-12-15T18:31:00Z"><point lat="1" lon="2" hae="0" ce="0" le="0"/></event>)");
     REQUIRE(r.event);
     CHECK(r.event->uid != "expanded");
+}
+
+TEST_CASE("keeps attributes of modelled elements") {
+    const auto pos = parse(read_fixture("atak_position.xml"));
+    REQUIRE(pos.ok());
+    REQUIRE(pos.event->detail.contact->other.size() == 1);
+    CHECK(pos.event->detail.contact->other[0] == Attribute{"phone", "+1-256-555-0142"});
+
+    const auto marker = parse(read_fixture("hostile_marker.xml"));
+    REQUIRE(marker.ok());
+    REQUIRE(marker.event->detail.remarks->other.size() == 2);
+    CHECK(marker.event->detail.remarks->other[0].name == "source");
+}
+
+namespace {
+const std::string valid_event =
+    R"(<event version="2.0" uid="u" type="a-f-G" how="m-g" time="2026-12-15T18:30:00Z")"
+    R"( start="2026-12-15T18:30:00Z" stale="2026-12-15T18:31:00Z"><point lat="1" lon="2" hae="0" ce="0" le="0"/>)";
+}  // namespace
+
+TEST_CASE("rejects a second root element") {
+    const auto r = parse(valid_event + "</event><event uid='evil'/>");
+    CHECK_FALSE(r.ok());
+    CHECK(has_issue(r.issues, "xml", Severity::error));
+}
+
+TEST_CASE("rejects repeated attributes") {
+    const auto r = parse(R"(<event uid="u1" uid="u2"/>)");
+    CHECK_FALSE(r.ok());
+    CHECK(r.issues.at(0).message.find("repeats the 'uid'") != std::string::npos);
+}
+
+TEST_CASE("rejects control characters XML forbids") {
+    CHECK_FALSE(parse(valid_event + "<detail><remarks>&#27;]0;pwned&#7;</remarks></detail></event>").ok());
+    CHECK_FALSE(parse(valid_event + "<detail><contact callsign='a&#1;b'/></detail></event>").ok());
+    CHECK(parse(valid_event + "<detail><remarks>line one&#10;line two&#9;tabbed</remarks></detail></event>").ok());
 }

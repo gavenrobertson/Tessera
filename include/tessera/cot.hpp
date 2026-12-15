@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace tessera::cot {
@@ -23,31 +24,52 @@ struct Point {
     bool operator==(const Point&) const = default;
 };
 
+// An attribute this library doesn't model, kept so it can be written back.
+struct Attribute {
+    std::string name;
+    std::string value;
+    bool operator==(const Attribute&) const = default;
+};
+
 struct Contact {
     std::string callsign;
     std::optional<std::string> endpoint;  // e.g. "192.168.1.10:4242:tcp"
+    std::vector<Attribute> other;         // phone, emailAddress, xmppUsername...
     bool operator==(const Contact&) const = default;
 };
 
 struct Group {  // <__group name="Cyan" role="Team Member"/>
     std::string name;
     std::string role;
+    std::vector<Attribute> other;
     bool operator==(const Group&) const = default;
 };
 
 struct Track {
     double course = 0.0;  // degrees true
     double speed = 0.0;   // metres per second
+    std::vector<Attribute> other;
     bool operator==(const Track&) const = default;
+};
+
+struct Remarks {
+    Remarks() = default;
+    Remarks(std::string t) : text(std::move(t)) {}  // NOLINT: implicit on purpose
+    Remarks(const char* t) : text(t) {}             // NOLINT
+    std::string text;
+    std::vector<Attribute> other;  // ATAK adds source, time and to
+    bool operator==(const Remarks&) const = default;
 };
 
 struct Detail {
     std::optional<Contact> contact;
     std::optional<Group> group;
     std::optional<Track> track;
-    std::optional<std::string> remarks;
+    std::optional<Remarks> remarks;
     // Children of <detail> this library doesn't model, kept as raw XML and
-    // written back unchanged so nothing is lost when a message is relayed.
+    // written back unchanged. Together with the `other` attributes above,
+    // this means relaying a message keeps its content. Markup nested inside
+    // a modelled element (such as tags inside <remarks>) is not kept.
     std::vector<std::string> extra;
     bool operator==(const Detail&) const = default;
 };
@@ -82,7 +104,9 @@ struct ParseResult {
 };
 
 // Parses one CoT XML document. Never throws on bad input: problems come back
-// as issues. The event is validated as part of parsing.
+// as issues. The event is validated as part of parsing. A document with more
+// than one root element, a repeated attribute or a control character that
+// XML 1.0 forbids is an error, since other CoT parsers reject those too.
 [[nodiscard]] ParseResult parse(std::string_view xml);
 
 // Checks an event against the CoT 2.0 base schema rules.

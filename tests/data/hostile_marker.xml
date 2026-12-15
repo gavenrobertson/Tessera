@@ -3,7 +3,7 @@
   <point lat="34.7411" lon="-86.6012" hae="9999999.0" ce="9999999.0" le="9999999.0"/>
   <detail>
     <contact callsign="Vehicle 1"/>
-    <remarks>Two vehicles, heading west on the access road.</remarks>
+    <remarks source="BAO.F.ATAK.ANDROID-589520ccfcd20f01" time="2026-12-15T18:31:12Z">Two vehicles, heading west on the access road.</remarks>
     <link uid="ANDROID-589520ccfcd20f01" type="a-f-G-U-C" relation="p-p"/>
   </detail>
 </event>

@@ -31,6 +31,19 @@ TEST_CASE("endpoint parsing") {
     CHECK(s->host == "10.0.0.5");
     CHECK(s->port == 9000);
 
+    const auto v6 = net::parse_endpoint("tls://[::1]:9000");
+    REQUIRE(v6);
+    CHECK(v6->host == "::1");
+    CHECK(v6->port == 9000);
+    CHECK(v6->to_string() == "tls://[::1]:9000");
+    const auto bare = net::parse_endpoint("tcp://fd00::5");
+    REQUIRE(bare);
+    CHECK(bare->host == "fd00::5");
+    CHECK(bare->port == 8087);
+    CHECK_FALSE(net::parse_endpoint("tcp://[::1"));
+    CHECK_FALSE(net::parse_endpoint("tcp://[::1]x"));
+    CHECK_FALSE(net::parse_endpoint("tcp://host:"));
+
     CHECK_FALSE(net::parse_endpoint("tcp://"));
     CHECK_FALSE(net::parse_endpoint("tcp://host:0"));
     CHECK_FALSE(net::parse_endpoint("tcp://host:70000"));
@@ -54,6 +67,34 @@ TEST_CASE("framer splits a TAK Server stream into events") {
     CHECK(out[0] == a);
     CHECK(out[1] == b);
     CHECK(f.buffered() == 0);
+}
+
+TEST_CASE("framer isn't fooled by </event> in CDATA or comments") {
+    const std::string a = R"(<event uid="a"><detail><remarks><![CDATA[x</event>y]]></remarks><!-- </event> --></detail></event>)";
+    const std::string b = R"(<event uid="b"/>)";  // self-closing
+    const std::string c = R"(<event uid="c"><detail/></event>)";
+    const std::string stream = a + b + "\n" + c;
+    for (const std::size_t chunk : {std::size_t{1}, std::size_t{7}, stream.size()}) {
+        INFO(chunk);
+        net::StreamFramer f;
+        std::vector<std::string> out;
+        for (std::size_t i = 0; i < stream.size(); i += chunk) {
+            f.feed(std::string_view(stream).substr(i, chunk));
+            while (auto m = f.next()) out.push_back(*m);
+        }
+        REQUIRE(out.size() == 3);
+        CHECK(out[0] == a);
+        CHECK(out[1] == b);
+        CHECK(out[2] == c);
+    }
+}
+
+TEST_CASE("framer skips many oversized events without recursing") {
+    net::StreamFramer f(32);
+    std::string big;
+    for (int i = 0; i < 20000; ++i) big += "<event uid='" + std::string(40, 'x') + "'></event>";
+    f.feed(big + "<event></event>");
+    CHECK(f.next() == "<event></event>");
 }
 
 TEST_CASE("framer drops an event that grows past the limit") {

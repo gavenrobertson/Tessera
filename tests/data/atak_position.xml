@@ -3,7 +3,7 @@
   <point lat="34.7304" lon="-86.5861" hae="190.4" ce="9.9" le="9999999.0"/>
   <detail>
     <takv os="34" version="5.2.0.8" device="SAMSUNG SM-G998U" platform="ATAK-CIV"/>
-    <contact endpoint="192.168.1.24:4242:tcp" callsign="RAVEN-2"/>
+    <contact endpoint="192.168.1.24:4242:tcp" callsign="RAVEN-2" phone="+1-256-555-0142"/>
     <uid Droid="RAVEN-2"/>
     <precisionlocation altsrc="GPS" geopointsrc="GPS"/>
     <__group role="Team Lead" name="Cyan"/>

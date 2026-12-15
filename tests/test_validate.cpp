@@ -67,7 +67,7 @@ TEST_CASE("time ordering") {
 TEST_CASE("detail sanity checks are warnings") {
     auto e = good();
     e.detail.contact->callsign.clear();
-    e.detail.track = Track{400.0, -1.0};
+    e.detail.track = Track{400.0, -1.0, {}};
     const auto issues = validate(e);
     CHECK(has_issue(issues, "callsign", Severity::warning));
     CHECK(has_issue(issues, "course", Severity::warning));

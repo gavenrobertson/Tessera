@@ -4,6 +4,9 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cmath>
+#include <format>
+#include <limits>
 #include <chrono>
 #include <csignal>
 #include <cstdio>
@@ -99,7 +102,43 @@ double number(const Args& a, const std::string& key, std::optional<double> fallb
     }
     double out = 0;
     const auto [ptr, ec] = std::from_chars(v->data(), v->data() + v->size(), out);
-    if (ec != std::errc{} || ptr != v->data() + v->size()) throw UsageError(key + " must be a number");
+    if (ec != std::errc{} || ptr != v->data() + v->size() || !std::isfinite(out)) {
+        throw UsageError(key + " must be a number");
+    }
+    return out;
+}
+
+long integer(const Args& a, const std::string& key, long fallback, long min, long max) {
+    const auto v = a.get(key);
+    if (!v) return fallback;
+    long out = 0;
+    const auto [ptr, ec] = std::from_chars(v->data(), v->data() + v->size(), out);
+    if (ec != std::errc{} || ptr != v->data() + v->size() || out < min || out > max) {
+        throw UsageError(std::format("{} must be a whole number from {} to {}", key, min, max));
+    }
+    return out;
+}
+
+// Text from the network goes to a terminal: replace control characters so a
+// message can't move the cursor, retitle the window or forge extra lines.
+// `keep_newlines` is for --raw, where the XML's own line breaks are wanted.
+std::string printable(std::string_view text, bool keep_newlines = false) {
+    std::string out;
+    out.reserve(text.size());
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const auto c = static_cast<unsigned char>(text[i]);
+        if (keep_newlines && (c == '\n' || c == '\t')) {
+            out += static_cast<char>(c);
+        } else if (c < 0x20 || c == 0x7f) {
+            out += '?';
+        } else if (c == 0xc2 && i + 1 < text.size() && static_cast<unsigned char>(text[i + 1]) < 0xa0 &&
+                   static_cast<unsigned char>(text[i + 1]) >= 0x80) {
+            out += '?';  // a UTF-8 encoded C1 control (U+0080 to U+009F)
+            ++i;
+        } else {
+            out += static_cast<char>(c);
+        }
+    }
     return out;
 }
 
@@ -112,8 +151,8 @@ std::string read_input(const std::string& path) {
 
 void print_issues(const std::vector<tessera::cot::Issue>& issues) {
     for (const auto& i : issues) {
-        std::cerr << (i.severity == Severity::error ? "error  " : "warning") << "  " << i.field << ": "
-                  << i.message << '\n';
+        std::cerr << (i.severity == Severity::error ? "error  " : "warning") << "  " << printable(i.field) << ": "
+                  << printable(i.message) << '\n';
     }
 }
 
@@ -160,8 +199,10 @@ int cmd_validate(const Args& a) {
 }
 
 int cmd_send(const Args& a) {
-    const auto count = static_cast<int>(number(a, "--count", 1));
-    const auto interval = duration<double>(number(a, "--interval", 5));
+    const auto count = integer(a, "--count", 1, 1, 1'000'000);
+    const auto interval_s = number(a, "--interval", 5);
+    if (interval_s < 0 || interval_s > 86400) throw UsageError("--interval must be from 0 to 86400 seconds");
+    const auto interval = duration<double>(interval_s);
     const auto ep = endpoint(a, "--to");
 
     std::optional<std::string> fixed;
@@ -181,10 +222,19 @@ int cmd_send(const Args& a) {
         if (const auto t = a.get("--type")) base.type = *t;
         if (const auto r = a.get("--remarks")) base.detail.remarks = *r;
     }
-    const auto stale = seconds(static_cast<long>(number(a, "--stale", 60)));
+    const auto stale = seconds(integer(a, "--stale", 60, 1, 365L * 24 * 3600));
+    if (!fixed) {
+        auto sample = base;
+        sample.stale = sample.start + stale;
+        const auto issues = tessera::cot::validate(sample);
+        print_issues(issues);
+        const bool bad = std::any_of(issues.begin(), issues.end(),
+                                     [](const auto& i) { return i.severity == Severity::error; });
+        if (bad) throw std::runtime_error("the message would be invalid; not sending it");
+    }
 
     const auto conn = tessera::net::connect(ep, net_options(a));
-    for (int i = 0; i < count && !stop_requested; ++i) {
+    for (long i = 0; i < count && !stop_requested; ++i) {
         std::string xml;
         if (fixed) {
             xml = *fixed;
@@ -192,8 +242,6 @@ int cmd_send(const Args& a) {
             auto event = base;  // fresh timestamps on every send
             event.time = event.start = tessera::cot::now();
             event.stale = event.start + stale;
-            const auto issues = tessera::cot::validate(event);
-            if (i == 0) print_issues(issues);
             xml = tessera::cot::to_xml(event);
         }
         conn->send(xml);
@@ -205,20 +253,22 @@ int cmd_send(const Args& a) {
 
 std::string summary(const tessera::cot::ParseResult& r) {
     const auto& e = *r.event;
-    const auto callsign = e.detail.contact ? e.detail.contact->callsign : std::string("-");
+    const auto callsign = e.detail.contact ? printable(e.detail.contact->callsign) : std::string("-");
     char pos[64];
     std::snprintf(pos, sizeof pos, "%.5f,%.5f", e.point.lat, e.point.lon);
     std::ostringstream out;
-    out << tessera::cot::format_time(e.time).substr(11, 8) << "Z  " << e.type << "  " << callsign << "  " << pos
-        << "  " << e.uid;
+    out << tessera::cot::format_time(e.time).substr(11, 8) << "Z  " << printable(e.type) << "  " << callsign << "  " << pos
+        << "  " << printable(e.uid);
     if (e.stale < tessera::cot::now()) out << "  [stale]";
-    if (e.detail.remarks && !e.detail.remarks->empty()) out << "  \"" << *e.detail.remarks << '"';
+    if (e.detail.remarks && !e.detail.remarks->text.empty()) {
+        out << "  \"" << printable(e.detail.remarks->text) << '"';
+    }
     if (!r.ok()) out << "  [invalid]";
     return out.str();
 }
 
 int cmd_listen(const Args& a) {
-    const auto limit = static_cast<long>(number(a, "--count", 0));
+    const auto limit = integer(a, "--count", 0, 0, std::numeric_limits<long>::max());
     const auto ep = endpoint(a, "--from");
     const auto conn = tessera::net::connect(ep, net_options(a));
     std::cerr << "listening on " << ep.to_string() << " (Ctrl+C to stop)\n";
@@ -229,7 +279,7 @@ int cmd_listen(const Args& a) {
         if (!msg) continue;
         ++seen;
         if (a.has("--raw")) {
-            std::cout << *msg << '\n' << std::flush;
+            std::cout << printable(*msg, true) << '\n' << std::flush;
             continue;
         }
         const auto result = tessera::cot::parse(*msg);
@@ -246,6 +296,7 @@ int cmd_listen(const Args& a) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    std::signal(SIGPIPE, SIG_IGN);  // a closed connection becomes an error, not a crash
     std::signal(SIGINT, [](int) { stop_requested = 1; });
     std::signal(SIGTERM, [](int) { stop_requested = 1; });
     try {
