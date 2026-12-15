@@ -20,4 +20,11 @@ takserver/start.sh
   - It uses a demo database password.
 - `maven-mirror.gradle` points Maven Central at Google's mirror of it.
 
+Things that went wrong on the way, and the fixes now in `setup.sh`:
+- **Maven Central:** it answered with HTTP 429 (too many requests). The build now goes through Google's mirror of it.
+- **Release tag:** the version comes from `git describe`, which ignores the lightweight release tag. `setup.sh` re-tags the release locally as an annotated tag.
+- **Locale:** under an ASCII locale, `javac` rejects UTF-8 characters in the source. The build now runs with `C.UTF-8`.
+- **Admin UI lint:** the UI's old `react-scripts` rejects the newer eslint plugin npm installs. The build sets `DISABLE_ESLINT_PLUGIN=true`.
+- **PostGIS:** Ubuntu's PostGIS package needs the latest PostgreSQL 16 minor release. Run `apt-get install --only-upgrade postgresql-16` before setup, or `CREATE EXTENSION postgis` fails with an undefined symbol.
+
 Generated certificates and keys stay in the work folder (`build-takserver/`, ignored by git) and are never committed.
