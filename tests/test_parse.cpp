@@ -120,7 +120,7 @@ TEST_CASE("rejects a second root element") {
 TEST_CASE("rejects repeated attributes") {
     const auto r = parse(R"(<event uid="u1" uid="u2"/>)");
     CHECK_FALSE(r.ok());
-    CHECK(r.issues.at(0).message.find("repeats the 'uid'") != std::string::npos);
+    CHECK(r.issues.at(0).message.find("a repeated 'uid' attribute on <event>") != std::string::npos);
 }
 
 TEST_CASE("rejects control characters XML forbids") {

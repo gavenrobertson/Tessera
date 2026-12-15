@@ -233,7 +233,7 @@ std::optional<std::string> document_problem(const pugi::xml_document& doc) {
         }
         std::sort(names.begin(), names.end());
         if (const auto dup = std::adjacent_find(names.begin(), names.end()); dup != names.end()) {
-            return std::format("<{}> repeats the '{}' attribute", node.name(), *dup);
+            return std::format("a repeated '{}' attribute on <{}>", *dup, node.name());
         }
         for (const auto child : node.children()) stack.push_back(child);
     }

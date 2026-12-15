@@ -1,3 +1,5 @@
+<img src="site/brand/logo.svg" alt="Tessera" height="56">
+
 # Tessera
 
 A small C++20 library for **Cursor on Target (CoT)** messages, the XML format that ATAK, WinTAK and TAK Server use to share positions, markers and alerts. It comes with a command-line tool that sends and receives CoT over UDP multicast or a TAK Server.
@@ -6,6 +8,20 @@ A small C++20 library for **Cursor on Target (CoT)** messages, the XML format th
 - **Validate** against the CoT 2.0 base rules: required attributes, type grammar (`a-f-G-U-C`), ISO 8601 times, `stale` after `start`, and lat/lon and error ranges.
 - **Write** compact wire XML or indented XML. `<detail>` children the library doesn't model are kept and written back unchanged, so relaying a message never loses data.
 - **Send and receive** over the ATAK multicast mesh (`239.2.3.1:6969`), TAK Server over TCP (`8087`), or TLS with client certificates (`8089`).
+
+## Project page
+
+`site/` is a static one-page site for the project. Open `site/index.html` through any static server, for example:
+
+```bash
+python3 -m http.server -d site 8000
+```
+
+Its demo output comes from the real binary. After changing the library, run this to regenerate it:
+
+```bash
+python3 site/demo/capture.py
+```
 
 ## Build
 

@@ -41,24 +41,27 @@ elevate · seamless · unleash · supercharge · journey · empower · boost · 
 - **Heading:** A Roman camp checked its watchword every night.
 - **Body:** Each evening the tribune wrote the watchword on a wooden tablet, a *tessera*, and it went from unit to unit around the camp. Every tablet had to come back to him before dark. If one didn't, the marks on the others showed which unit had failed. Tessera does the same for CoT. A message off the mesh or out of a TAK Server is a stranger until it has been parsed and checked, and every problem comes back with the field it's about.
 
-#### Break the tablet (signature)
-- **Heading:** Break the tablet.
-- **Intro:** Below is a position report from an ATAK phone. Tamper with it, and see what `tessera validate` says. Each output was captured from the real binary when this page was built.
+#### Break the tablet (signature, inside the hero)
+- **Label:** `[ Break the tablet ]`
+- **Intro:** A position report from an ATAK phone. Tamper with it and see what `tessera validate` says. Every output was captured from the real binary.
 - **Tamper options:**
   1. Leave it alone
   2. Empty the uid
   3. Move it to latitude 95
-  4. Make it go stale before it starts
+  4. Make it stale before it starts
   5. Give it two uids
   6. Hide a terminal escape in the remarks
   7. Add a second event after it
-- **Verdict labels:** `accepted` / `rejected`
-- **Footnote:** Rejected messages never throw. Each problem comes back with the field it's about, so a relay can log it and move on.
+- **Verdict labels:** Accepted / Rejected
+- Option labels and outputs live in `site/demo/capture.py`, which writes `site/demo/data.js`.
 
 #### On the wire
 - **Heading:** Send it, hear it back.
 - **Intro:** `tessera send` and `tessera listen` use the ATAK multicast mesh by default. Point them at `tcp://` or `tls://` to talk to a TAK Server.
-- **Transcript caption:** Captured on Linux, Dec 2026. The TLS run used `openssl s_server` with mutual TLS in place of a TAK Server.
+- **Tabs:** Multicast mesh / TAK Server over TLS
+- **TLS caption:** client · mutual TLS · openssl s_server standing in for TAK Server
+- **Caption:** Captured on Linux with the real binary by `site/demo/capture.py`.
+- **Story rail:** seven tablets labelled 1st–7th cohort, filling in as they come back.
 
 #### The review
 - **Heading:** Ten bugs a reviewer found, and the fixes.
@@ -80,7 +83,7 @@ elevate · seamless · unleash · supercharge · journey · empower · boost · 
 - **Intro:** `cot.hpp` for the model, `net.hpp` for the wire. pugixml is fetched if it isn't installed, and TLS turns on when OpenSSL is found.
 
 #### Footer
-- **Not included:** No TAK Protocol v1 (protobuf), GeoChat, shapes, routes or emergency messages. No IPv6 multicast and no Windows yet.
+- **Not included:** Not included yet: TAK Protocol v1 (protobuf), GeoChat, shapes, routes, emergency messages, IPv6 multicast and Windows.
 - **License line:** MIT licensed. A portfolio project, not affiliated with the TAK Product Center.
 
 ## Microcopy

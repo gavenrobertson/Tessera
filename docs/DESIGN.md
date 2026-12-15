@@ -83,14 +83,24 @@ A map sheet from a field kit: cool grid paper, near-black ink, MGRS grid labels 
 - Plain `--hostile` is never used on `--ink` (2.9:1).
 
 ## Motion
-- One page-load reveal: the four frames draw their outlines in sequence (stroke-dashoffset), 600 ms total. Nothing else animates on load.
-- In the demo, the output swaps with no animation; the matching frame changes color.
-- Hover changes underline or color. Never scale.
-- `prefers-reduced-motion`: frames appear already drawn.
+The client asked for rich interaction and animation (Dec 2026), so motion is a feature here, not decoration. Every animation shows something true about the library:
+- **Hero mesh:** a small live map in the rail. Friendly and hostile symbols drift along tracks, and each "arrival" adds a line from a real `tessera listen` capture to the feed under it. The frames draw their outlines on load.
+- **Crosshair:** over the hero grid, a thin crosshair follows the pointer with a mono grid readout. Pointer devices only.
+- **Break the tablet:** choosing a tamper strikes through the old value and types the new one. The validator output types out line by line, and the verdict frame morphs between rectangle (accepted) and diamond (rejected).
+- **On the wire:** two terminals replay real captured sessions when scrolled into view. A packet travels the line between sender and listener for each send. There's a replay button.
+- **Review:** each of the 10 hostile diamonds morphs into a friendly rectangle as the list scrolls in, and a counter runs from 0 to 10 fixed.
+
+Rules:
+- Easing is `--ease-out` only. No bounce or elastic, and no scrolljacking. Scroll position never moves on its own.
+- Hover changes color, underline or outline. Never scale.
+- Animations run once when their section first comes into view (IntersectionObserver), except the hero mesh, which loops quietly and pauses when off-screen or when the tab is hidden.
+- `prefers-reduced-motion`: everything appears in its final state, terminals show the full transcript, and the mesh stays still.
+- Without JS, every section shows its final content.
 
 ## Signature
 - **The one idea:** "Check every tablet."
 - **Signature feature:** "Break the tablet", the interactive validator with output captured from the real binary.
+- **Logo:** `site/brand/`. A 2525 friendly-infantry frame that is also a Roman tessera: the left triangle in `--friend` (a send arrow), and a cord hole on the right. The SVG files use hex equivalents of the tokens (`#121a22` ink, `#0b6aa0` friend, `#f3f6f9` paper), because standalone SVGs can't read CSS variables. On load, the header mark draws its frame, then the X, then fills in.
 - **Repeated motif:** MIL-STD-2525 frames. Friendly rectangle = valid, hostile diamond = rejected. They appear in the hero rail, as the demo's verdict, as list bullets in the review section, and as the favicon.
 - **Imagery:** no photos. Inline SVG frames, the grid, and real terminal output.
 
@@ -116,7 +126,7 @@ Why each of these is listed, and what to do instead: `docs/LOOK.md`.
 - An icon above every heading
 
 **Motion**
-- Fade-up reveals on sections; hover scale
+- Fade-up reveals on sections; hover scale (sections here never fade up; motion is limited to the moments listed under Motion)
 
 ### Chosen on purpose
 - Dark code panels: terminal output and XML sit on `--ink` panels with `--paper` text, because that's how a reader expects to see real terminal output. There is no glow, and the page itself stays light.
