@@ -53,6 +53,10 @@ elevate · seamless · unleash · supercharge · journey · empower · boost · 
   6. Hide a terminal escape in the remarks
   7. Add a second event after it
 - **Verdict labels:** Accepted / Rejected
+- **Eighth option:** Write your own. It turns the message into an editor and checks every edit in the browser.
+- **Write-your-own note:** This one runs in your browser: the same C++ parser, compiled to WebAssembly (121 KB gzipped).
+- **Loading state:** Loading the parser…
+- **Editor label:** Your message
 - Option labels and outputs live in `site/demo/capture.py`, which writes `site/demo/data.js`.
 
 #### On the wire
@@ -62,6 +66,15 @@ elevate · seamless · unleash · supercharge · journey · empower · boost · 
 - **TLS caption:** client · mutual TLS · openssl s_server standing in for TAK Server
 - **Caption:** Captured on Linux with the real binary by `site/demo/capture.py`.
 - **Story rail:** seven tablets labelled 1st–7th cohort, filling in as they come back.
+
+#### Live picture
+- **Label:** `[ Live picture ]`
+- **Heading:** Sixteen reports through a real TAK Server.
+- **Intro:** Two phones and a tablet connected to taky, an open-source TAK Server, over mutual TLS. RAVEN-2 and RAVEN-3 report their positions as they walk. RAVEN-3 marks a civilian truck. RAVEN-2 reports movement in a treeline, then reports it again as hostile. The tablet runs `tessera listen`, which checks every message the server relays.
+- **Controls:** Pause / Play / Replay
+- **Panel titles:** Map: `TABLET · 16 of 16 relayed`. Log: `tessera listen`.
+- **Detail line:** Sent by DEVICE at +Ts, relayed back in N ms.
+- **Caption:** Recorded on Linux by `site/demo/capture_tak.py`: taky 0.10, three client certificates, 16 messages, none rejected. taky parses and rewrites what it relays, so the 34.7262 that RAVEN-2 sent came back as 34.726200.
 
 #### The review
 - **Heading:** Ten bugs a reviewer found, and the fixes.

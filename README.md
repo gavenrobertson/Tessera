@@ -23,6 +23,22 @@ Its demo output comes from the real binary. After changing the library, run this
 python3 site/demo/capture.py
 ```
 
+The "Live picture" section replays a session recorded through [taky](https://pypi.org/project/taky/), an open-source TAK Server. Two simulated phones send 16 reports over mutual TLS with `tessera send`, and a `tessera listen` tablet records what the server relays. To record it again:
+
+```bash
+pip install taky "setuptools<81"
+```
+
+```bash
+python3 site/demo/capture_tak.py
+```
+
+"Write your own" in Break the tablet runs `src/cot.cpp` in the browser, compiled to WebAssembly. Rebuild it with [Emscripten](https://emscripten.org) after changing the parser:
+
+```bash
+sh wasm/build.sh
+```
+
 It is live at <https://tessera.gaven-robertson.workers.dev>. To deploy it as a Cloudflare Worker, pack `site/` into one script and deploy it:
 
 ```bash

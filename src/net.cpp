@@ -361,6 +361,25 @@ public:
                     openssl_error(std::format("TLS handshake with {}:{} failed or timed out", ep.host, ep.port)));
             }
         }
+        healthy_ = true;
+    }
+
+    // Says goodbye with a TLS close_notify, as servers expect, without
+    // waiting for the reply. OpenSSL forbids this after a fatal error.
+    ~Tls() override {
+        if (!healthy_) return;
+        try {
+            const SigpipeGuard guard;
+            const auto deadline = steady_clock::now() + milliseconds{500};
+            int rc = 0;
+            while ((rc = SSL_shutdown(ssl_.get())) < 0 &&
+                   SSL_get_error(ssl_.get(), rc) == SSL_ERROR_WANT_WRITE &&
+                   wait_for(sock_.get(), POLLOUT, deadline)) {
+            }
+        } catch (...) {
+            // A goodbye that can't be sent isn't worth more than closing the socket.
+        }
+        ERR_clear_error();  // leave the thread's queue empty for the caller's next connection
     }
 
     void send(std::string_view message) override {
@@ -372,6 +391,7 @@ public:
             if (rc == 1) {
                 message.remove_prefix(written);
             } else if (!wait_after(rc, deadline)) {
+                healthy_ = false;
                 throw std::runtime_error(openssl_error("TLS write failed or timed out"));
             }
         }
@@ -392,6 +412,7 @@ public:
             const int err = SSL_get_error(ssl_.get(), rc);
             if (err == SSL_ERROR_ZERO_RETURN) throw std::runtime_error("connection closed by server");
             if (err != SSL_ERROR_WANT_READ && err != SSL_ERROR_WANT_WRITE) {
+                healthy_ = false;
                 throw std::runtime_error(openssl_error("TLS read failed"));
             }
             if (!wait_after(rc, deadline)) return std::nullopt;
@@ -417,6 +438,7 @@ private:
     Socket sock_;
     std::unique_ptr<SSL, decltype(&SSL_free)> ssl_;  // declared after sock_: freed first
     StreamFramer framer_;
+    bool healthy_ = false;  // handshake done and no fatal error since
 };
 
 #endif  // TESSERA_HAS_TLS

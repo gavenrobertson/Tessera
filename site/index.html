@@ -31,6 +31,7 @@
         <ul>
           <li><a href="#break">Break it</a></li>
           <li><a href="#wire">On the wire</a></li>
+          <li><a href="#picture">Picture</a></li>
           <li><a href="#review">Review</a></li>
           <li><a class="primary" href="https://github.com/gavenrobertson/Tessera">GitHub</a></li>
         </ul>
@@ -69,7 +70,10 @@
             <div class="tampers" role="radiogroup" aria-label="Tamper with the message"></div>
             <button class="tool pause" type="button" aria-pressed="false" hidden>Pause</button>
           </div>
+          <p class="own-note" hidden>This one runs in your browser: the same C++ parser, compiled to WebAssembly (121&nbsp;KB&nbsp;gzipped).</p>
           <div class="console">
+            <label class="sr-only" for="own-xml">Your message</label>
+            <textarea class="xml xml-edit" id="own-xml" maxlength="16000" spellcheck="false" autocomplete="off" autocapitalize="off" hidden></textarea>
             <pre class="xml" aria-label="The CoT message"><code><!-- demo:xml -->&lt;?xml version="1.0" encoding="UTF-8"?&gt;
 &lt;event version="2.0"
        uid="ANDROID-589520ccfcd20f01"
@@ -187,6 +191,67 @@ tessera: TLS read failed: error:0A00045C:SSL routines::tlsv13 alert certificate 
       </div>
     </section>
 
+    <section id="picture" aria-labelledby="picture-h">
+      <div class="wrap row">
+        <div class="content">
+          <p class="label-h">[ Live picture ]</p>
+          <h2 id="picture-h">Sixteen reports through a real TAK Server.</h2>
+          <p>Two phones and a tablet connected to taky, an open-source TAK Server, over mutual TLS. RAVEN-2 and RAVEN-3 report their positions as they walk. RAVEN-3 marks a civilian truck. RAVEN-2 reports movement in a treeline, then reports it again as hostile. The tablet runs <code>tessera listen</code>, which checks every message the server relays.</p>
+        </div>
+        <div class="wide picture">
+          <div class="pic-bar">
+            <p class="label pic-count">Tablet · <span class="pic-n">16</span> of 16 relayed</p>
+            <div class="pic-tools">
+              <button class="tool pic-pause" type="button" aria-pressed="false" hidden>Pause</button>
+              <button class="tool pic-replay" type="button" hidden>Replay</button>
+            </div>
+          </div>
+          <div class="pic-grid">
+            <div class="map" role="group" aria-label="Map of what the tablet received" style="--cell: 10.652%">
+              <!-- demo:picture-map --><svg class="trails" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline class="trail t-friend" points="14.13,82.02 24.66,73.01 37.13,65.42 46.88,55.46 55.85,45.49 67.15,36.95 76.9,29.84"/><polyline class="trail t-friend alt" points="12.96,83.92 23.49,74.91 35.96,67.32 45.71,57.35 54.68,47.39 65.98,38.85"/></svg><span class="unit flip" style="left:76.9%;top:29.84%"><svg class="frame" viewBox="0 0 100 100" aria-hidden="true"><rect class="f-friend" x="8" y="22" width="84" height="56"/><path class="glyph" d="M8 22L92 78M92 22L8 78"/></svg><span class="unit-label">RAVEN-2</span></span><span class="unit" style="left:65.98%;top:38.85%"><svg class="frame" viewBox="0 0 100 100" aria-hidden="true"><rect class="f-friend" x="8" y="22" width="84" height="56"/><path class="glyph" d="M8 22L92 78M92 22L8 78"/></svg><span class="unit-label">RAVEN-3</span></span><span class="unit" style="left:12.96%;top:63.05%"><svg class="frame" viewBox="0 0 100 100" aria-hidden="true"><rect class="f-neutral" x="14" y="14" width="72" height="72"/></svg><span class="unit-label">TRUCK-7</span></span><span class="unit flip" style="left:87.04%;top:16.08%"><svg class="frame" viewBox="0 0 100 100" aria-hidden="true"><polygon class="f-hostile" points="50,6 94,50 50,94 6,50"/></svg><span class="unit-label">TGT-01</span></span><!-- /demo:picture-map -->
+              <p class="map-scale label" aria-hidden="true"><span class="map-scale-bar"></span>250 m</p>
+            </div>
+            <div class="pic-side">
+              <div class="relay" aria-hidden="true">
+                <div class="node node-phones"><span class="node-name" data-node="RAVEN-2">RAVEN-2</span><span class="node-name" data-node="RAVEN-3">RAVEN-3</span></div>
+                <span class="relay-line"></span>
+                <div class="node node-server"><span class="node-name">taky 0.10</span><span class="node-sub">TLS :18089</span></div>
+                <span class="relay-line"></span>
+                <div class="node node-tablet"><span class="node-name">TABLET</span></div>
+              </div>
+              <figure class="term pic-log">
+                <figcaption class="label">tessera listen</figcaption>
+                <pre class="term-body" tabindex="0" aria-label="What the tablet's tessera listen printed"><!-- demo:picture-log -->$ tessera listen --from tls://localhost:18089 --cert TABLET.pem --key TABLET.key --ca ca.pem --count 16
+listening on tls://localhost:18089 (Ctrl+C to stop)
+20:53:38Z  a-f-G-U-C  RAVEN-2  34.72620,-86.59580  ANDROID-RAVEN-2
+20:53:39Z  a-f-G-U-C  RAVEN-2  34.72810,-86.59310  ANDROID-RAVEN-2
+20:53:39Z  a-f-G-U-C  RAVEN-3  34.72580,-86.59610  ANDROID-RAVEN-3
+20:53:40Z  a-n-G  TRUCK-7  34.73020,-86.59610  MARKER-TRUCK-7  "white pickup, two occupants"
+20:53:41Z  a-f-G-U-C  RAVEN-2  34.72970,-86.58990  ANDROID-RAVEN-2
+20:53:41Z  a-f-G-U-C  RAVEN-3  34.72770,-86.59340  ANDROID-RAVEN-3
+20:53:42Z  a-f-G-U-C  RAVEN-2  34.73180,-86.58740  ANDROID-RAVEN-2
+20:53:42Z  a-f-G-U-C  RAVEN-3  34.72930,-86.59020  ANDROID-RAVEN-3
+20:53:43Z  a-u-G  TGT-01  34.73980,-86.57790  MARKER-TGT-01  "movement in the treeline"
+20:53:44Z  a-f-G-U-C  RAVEN-2  34.73390,-86.58510  ANDROID-RAVEN-2
+20:53:44Z  a-f-G-U-C  RAVEN-3  34.73140,-86.58770  ANDROID-RAVEN-3
+20:53:45Z  a-f-G-U-C  RAVEN-2  34.73570,-86.58220  ANDROID-RAVEN-2
+20:53:45Z  a-f-G-U-C  RAVEN-3  34.73350,-86.58540  ANDROID-RAVEN-3
+20:53:46Z  a-h-G  TGT-01  34.74010,-86.57710  MARKER-TGT-01  "confirmed hostile, two vehicles"
+20:53:47Z  a-f-G-U-C  RAVEN-2  34.73720,-86.57970  ANDROID-RAVEN-2
+20:53:47Z  a-f-G-U-C  RAVEN-3  34.73530,-86.58250  ANDROID-RAVEN-3<!-- /demo:picture-log --></pre>
+              </figure>
+            </div>
+          </div>
+          <figure class="term pic-msg" hidden>
+            <figcaption class="label pic-msg-title"></figcaption>
+            <p class="pic-msg-detail"></p>
+            <pre class="term-body"><code></code></pre>
+          </figure>
+          <p class="caption">Recorded on Linux by <code>site/demo/capture_tak.py</code>: taky 0.10, three client certificates, 16 messages, none rejected. taky parses and rewrites what it relays, so the 34.7262 that RAVEN-2 sent came back as 34.726200.</p>
+        </div>
+      </div>
+    </section>
+
     <section id="review" aria-labelledby="review-h">
       <div class="wrap row">
         <div class="content">
@@ -277,6 +342,7 @@ Total Test time (real) =   0.36 sec<!-- /demo:ctest --></code></pre>
   </footer>
 
   <script src="demo/data.js"></script>
+  <script src="demo/picture.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

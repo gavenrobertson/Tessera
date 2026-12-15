@@ -90,20 +90,22 @@ The client asked for rich interaction and animation (Dec 2026), so motion is a f
 - **Break the tablet:** choosing a tamper strikes through the old value and types the new one. The verdict goes neutral ("Checking…") while the validator output types out, then the frame morphs to a rectangle (accepted) or a diamond (rejected). Until the visitor picks an option, the demo steps through the options on its own while it's on screen. A **Pause** button stops it (WCAG 2.2.2). Screen readers get one status message per result.
 - **The tablet story:** seven cohort tablets fill in one after another, as each comes back.
 - **On the wire:** the terminals replay real captured sessions when scrolled into view. A packet travels the link between sender and listener for each send. There's a Replay button.
+- **Write your own:** the eighth option in Break the tablet turns the message into an editor. Each edit is checked, after a 250 ms pause, by the real parser compiled to WebAssembly. The output appears at once, without typing, and the frame morphs as for the other options. The wasm loads only when the option is picked.
+- **Live picture:** a session recorded through taky replays at its recorded timing when the map scrolls into view, about 10 s in all. Each report is a packet that travels phone, then taky, then tablet in the relay strip. Then the unit appears (scales in), moves along its dashed trail (700 ms) or, for TGT-01, pulses as it is reclassified from unknown to hostile. The log scrolls to its newest line. There are Pause and Replay buttons (WCAG 2.2.2). Clicking a unit shows its last relayed message.
 - **Review:** each of the 10 hostile diamonds morphs into a friendly rectangle as the list scrolls in, and a counter runs from 0 to 10 fixed.
 
 Rules:
 - Easing is `--ease-out` only. No bounce or elastic, and no scrolljacking. Scroll position never moves on its own.
 - Hover changes color, underline or outline. Never scale.
 - Animations run once when their section first comes into view (IntersectionObserver). The one exception is the demo's auto-cycle, which runs only while on screen and has a Pause button.
-- `prefers-reduced-motion`: everything appears in its final state, terminals show the full transcript, and the demo does not cycle.
-- Without JS, every section shows its final content: the message, all seven outputs, and the full transcripts. `site/demo/capture.py` writes them into `index.html`.
+- `prefers-reduced-motion`: everything appears in its final state, terminals show the full transcript, the demo does not cycle, and the live picture shows every unit at its last position with its full trail.
+- Without JS, every section shows its final content: the message, all seven outputs, the full transcripts and the final live picture. `site/demo/capture.py` and `site/demo/capture_tak.py` write them into `index.html`. "Write your own" needs JS and WebAssembly, so it isn't shown without them.
 
 ## Signature
 - **The one idea:** "Check every tablet."
 - **Signature feature:** "Break the tablet", the interactive validator with output captured from the real binary.
 - **Logo:** `site/brand/`. A 2525 friendly-infantry frame that is also a Roman tessera: the left triangle in `--friend` (a send arrow), and a cord hole on the right. The SVG files use hex equivalents of the tokens (`#121a22` ink, `#0b6aa0` friend, `#f3f6f9` paper), because standalone SVGs can't read CSS variables. On load, the header mark draws its frame, then the X, then fills in.
-- **Repeated motif:** MIL-STD-2525 frames. Friendly rectangle = valid, hostile diamond = rejected. They appear in the hero rail, as the demo's verdict, as list bullets in the review section, and as the favicon.
+- **Repeated motif:** MIL-STD-2525 frames. Friendly rectangle = valid, hostile diamond = rejected. They appear in the hero rail, as the demo's verdict, as list bullets in the review section, as the units on the live picture's map, and as the favicon.
 - **Imagery:** no photos. Inline SVG frames, the grid, and real terminal output.
 
 ## Defaults and bans
@@ -131,6 +133,7 @@ Why each of these is listed, and what to do instead: `docs/LOOK.md`.
 - Fade-up reveals on sections; hover scale (sections here never fade up; motion is limited to the moments listed under Motion)
 
 ### Chosen on purpose
+- `linear-gradient` on the live picture's map (`.map` in `style.css`): two hard-stop gradients draw 1 px `--grid` lines whose spacing is a percentage of the sheet (one cell is 250 m). It is a ruled grid, not a color gradient. The page's own grid uses an SVG tile instead, because its spacing is fixed in pixels.
 - Dark code panels: terminal output and XML sit on `--ink` panels with `--paper` text, because that's how a reader expects to see real terminal output. There is no glow, and the page itself stays light.
 
 ### Hard bans

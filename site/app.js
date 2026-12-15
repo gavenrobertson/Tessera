@@ -65,7 +65,11 @@
     const output = $(".output", panel);
     const status = $('[role="status"]', panel);
     const pause = $(".pause", box);
+    const pre = $("pre.xml", box);
+    const editor = $(".xml-edit", box);
+    const note = $(".own-note", box);
     let run = 0;
+    let current = DATA.tampers[0];
     let userTookOver = false;
     let paused = false;
     let visible = false;
@@ -126,14 +130,31 @@
       return ins;
     }
 
-    async function show(t) {
-      const me = ++run;
-      const alive = () => me === run;
+    function check(id) {
       $$(".tamper", group).forEach((b) => {
-        const on = b.dataset.id === t.id;
+        const on = b.dataset.id === id;
         b.setAttribute("aria-checked", String(on));
         b.tabIndex = on ? 0 : -1;
       });
+    }
+
+    function setVerdict(bad, firstLine) {
+      panel.classList.remove("checking");
+      panel.classList.toggle("rejected", bad);
+      verdict.textContent = bad ? "Rejected" : "Accepted";
+      // One announcement per result, after the output is in.
+      status.textContent = bad ? `Rejected. ${firstLine}` : "Accepted.";
+      return morph(poly, bad ? DIAMOND : RECT);
+    }
+
+    async function show(t) {
+      const me = ++run;
+      const alive = () => me === run;
+      current = t;
+      check(t.id);
+      pre.hidden = false;
+      editor.hidden = true;
+      note.hidden = true;
 
       // Neutral while checking, so the last verdict doesn't sit over new output.
       panel.classList.remove("rejected");
@@ -163,13 +184,7 @@
       if (!alive()) return;
       output.classList.remove("caret");
 
-      const bad = t.exit !== 0;
-      panel.classList.remove("checking");
-      panel.classList.toggle("rejected", bad);
-      verdict.textContent = bad ? "Rejected" : "Accepted";
-      // One announcement per result, after the typing is done.
-      status.textContent = bad ? `Rejected. ${t.output[0]}` : "Accepted.";
-      await morph(poly, bad ? DIAMOND : RECT);
+      await setVerdict(t.exit !== 0, t.output[0]);
 
       // Until someone picks one or presses Pause, step through them on their own.
       await sleep(2600);
@@ -193,6 +208,102 @@
       });
       group.append(b);
     }
+    // ---- Write your own: the real parser, compiled to WebAssembly ----
+    let validator = null;
+    function loadValidator() {
+      validator ??= new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = "wasm/tessera.js";
+        script.onload = resolve;
+        script.onerror = () => reject(new Error("couldn't load wasm/tessera.js"));
+        document.head.append(script);
+      })
+        .then(() => window.createTessera())
+        .then((m) => m.cwrap("tessera_validate", "string", ["string", "string"]))
+        .catch((err) => { validator = null; throw err; });
+      return validator;
+    }
+
+    function showOutput(lines) {
+      output.classList.remove("caret");
+      output.textContent = "";
+      const prompt = document.createElement("span");
+      prompt.className = "prompt";
+      prompt.textContent = "$ tessera validate position.xml";
+      output.append(prompt);
+      for (const line of lines) {
+        const span = document.createElement("span");
+        if (line.startsWith("error")) span.className = "err";
+        span.textContent = line;
+        output.append("\n", span);
+      }
+    }
+
+    // Starts from the tamper the visitor picked, or from the clean message.
+    async function writeOwn(picked) {
+      const me = ++run;
+      check("own");
+      if (!editor.dataset.started) {
+        editor.dataset.started = "1";
+        editor.value = picked && current.find ? DATA.base.replace(current.find, current.replace) : DATA.base;
+      }
+      pre.hidden = true;
+      editor.hidden = false;
+      note.hidden = false;
+      panel.classList.remove("rejected");
+      panel.classList.add("checking");
+      verdict.textContent = "Checking…";
+      status.textContent = "";
+      output.classList.remove("caret");
+      output.textContent = "Loading the parser…";
+      try {
+        const validate = await loadValidator();
+        if (me !== run) return;
+        validateOwn(validate);
+      } catch (err) {
+        if (me !== run) return;
+        panel.classList.remove("checking");
+        verdict.textContent = "Not loaded";
+        output.textContent = `${err.message}. The other options still show captured output.`;
+      }
+    }
+
+    function validateOwn(validate) {
+      const [code, ...lines] = validate(editor.value, "position.xml").trimEnd().split("\n");
+      showOutput(lines);
+      setVerdict(code !== "0", lines[0]);
+    }
+
+    let typing = 0;
+    editor.addEventListener("input", () => {
+      clearTimeout(typing);
+      typing = setTimeout(async () => {
+        const me = run;
+        if (editor.hidden || !validator) return;
+        try {
+          const validate = await validator;
+          // The visitor may have picked another option while the parser loaded.
+          if (me === run && !editor.hidden) validateOwn(validate);
+        } catch { /* shown by writeOwn */ }
+      }, 250);
+    });
+
+    if (typeof WebAssembly === "object") {
+      const own = document.createElement("button");
+      own.type = "button";
+      own.className = "tamper tamper-own";
+      own.setAttribute("role", "radio");
+      own.dataset.id = "own";
+      own.textContent = "Write your own";
+      own.addEventListener("click", () => {
+        const picked = userTookOver;
+        userTookOver = true;
+        pause.hidden = true;
+        writeOwn(picked);
+      });
+      group.append(own);
+    }
+
     // Arrow keys move between options, as in any radio group.
     group.addEventListener("keydown", (e) => {
       const keys = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
@@ -242,6 +353,7 @@
     hero.addEventListener("pointermove", (e) => {
       if (e.pointerType !== "mouse") return;
       cancelAnimationFrame(frame);
+      if (e.target.closest(".breaker")) { ch.classList.remove("on"); return; }
       frame = requestAnimationFrame(() => {
         const r = hero.getBoundingClientRect();
         const lx = e.clientX - r.left, ly = e.clientY - r.top;
@@ -351,6 +463,187 @@
     onFirstView(wire, play, 0.3);
   }
 
+  // ---------- Live picture: a recorded session through taky ----------
+  const PIC = window.TESSERA_PICTURE;
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const FRAMES = { // the legend's MIL-STD-2525 frames, in a 100 x 100 box
+    friend: '<rect class="f-friend" x="8" y="22" width="84" height="56"/><path class="glyph" d="M8 22L92 78M92 22L8 78"/>',
+    hostile: '<polygon class="f-hostile" points="50,6 94,50 50,94 6,50"/>',
+    neutral: '<rect class="f-neutral" x="14" y="14" width="72" height="72"/>',
+    unknown: '<path class="f-unknown" d="M30 30A20 20 0 0 1 70 30A20 20 0 0 1 70 70A20 20 0 0 1 30 70A20 20 0 0 1 30 30Z"/>',
+  };
+
+  function setupPicture() {
+    const box = $(".picture");
+    if (!box || !PIC) return;
+    const map = $(".map", box);
+    const log = $(".pic-log .term-body", box);
+    const count = $(".pic-n", box);
+    const pauseBtn = $(".pic-pause", box);
+    const replayBtn = $(".pic-replay", box);
+    const relay = $(".relay", box);
+    const msgBox = $(".pic-msg", box);
+    const msgs = PIC.messages;
+    const zero = msgs[0].sent;
+    const units = new Map(); // uid -> { el, trail, points, last }
+    let trails = null;
+    let run = 0;
+    let paused = false;
+    let follow = true; // the message panel follows the newest report until a unit is picked
+    let received = 0;
+
+    function reset() {
+      run++;
+      $$(".trails, .unit", map).forEach((el) => el.remove());
+      units.clear();
+      trails = document.createElementNS(SVG_NS, "svg");
+      trails.setAttribute("class", "trails");
+      trails.setAttribute("viewBox", "0 0 100 100");
+      trails.setAttribute("preserveAspectRatio", "none");
+      trails.setAttribute("aria-hidden", "true");
+      map.prepend(trails);
+      log.textContent = "";
+      logLine("$ " + PIC.listen_cmd.join(" "), "prompt");
+      logLine(PIC.listen_header, "dim");
+      received = 0;
+      count.textContent = "0";
+      msgBox.hidden = true;
+      follow = true;
+    }
+
+    // One row per line, wrapped rows indented under their first line.
+    function logLine(text, cls) {
+      const row = document.createElement("span");
+      row.className = "row" + (cls ? " " + cls : "");
+      row.textContent = text;
+      log.append(row);
+    }
+
+    function select(uid) {
+      const u = units.get(uid);
+      if (!u) return;
+      units.forEach((v, k) => v.el.setAttribute("aria-pressed", String(k === uid)));
+      const m = u.last;
+      msgBox.hidden = false;
+      $(".pic-msg-title", msgBox).textContent = `Last message from ${m.callsign}`;
+      $(".pic-msg-detail", msgBox).textContent =
+        `Sent by ${m.device} at +${(m.sent - zero).toFixed(2)} s, relayed back in ${Math.round((m.received - m.sent) * 1000)}\u00a0ms.`;
+      $("code", msgBox).textContent = m.xml;
+    }
+
+    // A report reaches the tablet: place or move its unit, extend its trail, log it.
+    function arrive(m, animate) {
+      let u = units.get(m.uid);
+      if (!u) {
+        const el = document.createElement("button");
+        el.type = "button";
+        el.className = "unit";
+        el.innerHTML = '<svg class="frame" viewBox="0 0 100 100" aria-hidden="true"></svg><span class="unit-label"></span>';
+        el.addEventListener("click", () => { follow = false; select(m.uid); });
+        const trail = document.createElementNS(SVG_NS, "polyline");
+        trail.dataset.alt = String([...units.values()].filter((v) => v.last.affiliation === "friend").length % 2 === 1);
+        trails.append(trail);
+        u = { el, trail, points: [], last: null };
+        units.set(m.uid, u);
+        map.append(el);
+        if (animate) el.classList.add("arrived");
+      } else if (u.last.affiliation !== m.affiliation && animate) {
+        u.el.classList.remove("arrived", "reclassified");
+        void u.el.offsetWidth; // restart the animation
+        u.el.classList.add("reclassified");
+      }
+      if (!u.last || u.last.affiliation !== m.affiliation) {
+        $(".frame", u.el).innerHTML = FRAMES[m.affiliation];
+        u.trail.setAttribute("class", `trail t-${m.affiliation}` + (u.trail.dataset.alt === "true" ? " alt" : ""));
+      }
+      u.last = m;
+      u.points.push(`${m.x},${m.y}`);
+      // Breadcrumbs are for the friendly devices; a marker that moves just jumps.
+      if (u.points.length > 1 && m.affiliation === "friend") u.trail.setAttribute("points", u.points.join(" "));
+      u.el.style.left = m.x + "%";
+      u.el.style.top = m.y + "%";
+      u.el.classList.toggle("flip", m.x > 70); // keep the label inside the sheet
+      $(".unit-label", u.el).textContent = m.callsign;
+      u.el.setAttribute("aria-label",
+        `${m.callsign}, ${m.affiliation}, ${m.lat.toFixed(5)}, ${m.lon.toFixed(5)}. Show its last message.`);
+      logLine(m.line, "");
+      log.scrollTop = log.scrollHeight;
+      count.textContent = String(++received);
+      if (follow) select(m.uid);
+    }
+
+    // The packet's trip: phone, then taky, then the tablet.
+    function travel(m) {
+      if (!relay.animate) return Promise.resolve();
+      const frame = relay.getBoundingClientRect();
+      const at = (el, side) => {
+        const r = el.getBoundingClientRect();
+        return [(side === "right" ? r.right : r.left) - frame.left - 7, r.top + r.height / 2 - frame.top - 5];
+      };
+      const from = $(`[data-node="${m.device}"]`, relay);
+      const server = $(".node-server", relay);
+      const tablet = $(".node-tablet", relay);
+      from.classList.add("on");
+      setTimeout(() => from.classList.toggle("on", false), 400);
+      const pts = [at(from, "right"), at(server, "left"), at(server, "right"), at(tablet, "left")];
+      const packet = document.createElement("span");
+      packet.className = "relay-packet" + (m.affiliation === "hostile" ? " p-hostile" : "");
+      relay.append(packet);
+      const keys = pts.map(([x, y], i) => ({ transform: `translate(${x}px, ${y}px)`, offset: [0, 0.4, 0.6, 1][i] }));
+      return packet.animate(keys, { duration: 650, easing: "linear" }).finished
+        .catch(() => {})
+        .then(() => packet.remove());
+    }
+
+    // Waits `ms` of unpaused time.
+    async function wait(ms, alive) {
+      let left = ms;
+      while (left > 0 && alive()) {
+        await sleep(Math.min(left, 50));
+        if (!paused) left -= 50;
+      }
+    }
+
+    async function play() {
+      reset();
+      const me = run, alive = () => me === run;
+      pauseBtn.hidden = false;
+      replayBtn.hidden = false;
+      for (let i = 0; i < msgs.length; i++) {
+        if (i > 0) await wait((msgs[i].sent - msgs[i - 1].sent) * 1000, alive);
+        if (!alive()) return;
+        const m = msgs[i];
+        travel(m).then(async () => {
+          while (paused && alive()) await sleep(50); // hold a packet that lands during a pause
+          if (alive()) arrive(m, true);
+        });
+      }
+      await wait(800, alive);
+      if (!alive()) return;
+      if (document.activeElement === pauseBtn) replayBtn.focus();
+      pauseBtn.hidden = true;
+    }
+
+    if (reduced || !("IntersectionObserver" in window)) {
+      reset();
+      msgs.forEach((m) => arrive(m, false));
+      return;
+    }
+    reset();
+    pauseBtn.addEventListener("click", () => {
+      paused = !paused;
+      pauseBtn.setAttribute("aria-pressed", String(paused));
+      pauseBtn.textContent = paused ? "Play" : "Pause";
+    });
+    replayBtn.addEventListener("click", () => {
+      paused = false;
+      pauseBtn.setAttribute("aria-pressed", "false");
+      pauseBtn.textContent = "Pause";
+      play();
+    });
+    onFirstView(map, play, 0.4);
+  }
+
   // ---------- Review: diamonds become rectangles ----------
   function setupReview() {
     const list = $(".review");
@@ -426,6 +719,7 @@
   setupBreaker();
   setupCrosshair();
   setupWire();
+  setupPicture();
   setupReview();
   setupTablets();
 })();
