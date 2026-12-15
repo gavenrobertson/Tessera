@@ -1,100 +1,125 @@
-# Site starter
+# Tessera
 
-A project template for websites that don't look AI-generated: client work, your own products, anything. Copy this folder for each new site, then follow `docs/prompts.md` from step 0. "Client" in these files means whoever the site is for, including you.
+A small C++20 library for **Cursor on Target (CoT)** messages, the XML format that ATAK, WinTAK and TAK Server use to share positions, markers and alerts. It comes with a command-line tool that sends and receives CoT over UDP multicast or a TAK Server.
 
-## One-time setup (per computer)
+- **Parse** CoT XML into typed structs. Malformed input never throws: every problem comes back as an issue with a field name.
+- **Validate** against the CoT 2.0 base rules: required attributes, type grammar (`a-f-G-U-C`), ISO 8601 times, `stale` after `start`, and lat/lon and error ranges.
+- **Write** compact wire XML or indented XML. `<detail>` children the library doesn't model are kept and written back unchanged, so relaying a message never loses data.
+- **Send and receive** over the ATAK multicast mesh (`239.2.3.1:6969`), TAK Server over TCP (`8087`), or TLS with client certificates (`8089`).
+
+## Build
+
+You need CMake 3.20+, GCC 11+ or Clang 14+, and optionally OpenSSL for TLS. pugixml and Catch2 are fetched automatically if they aren't installed.
+
 ```bash
-bash machine-setup/setup-machine.sh --skills
+cmake -S . -B build
 ```
-This does four things:
-- Turns off Claude attribution in `~/.claude/settings.json`.
-- Installs a global git hook that strips `Co-Authored-By` and "Generated with Claude Code" lines.
-- Installs the design skills: frontend-design and Impeccable.
-- Installs the engineering skills: Matt Pocock's plugin, for `/grill-me`, `/prototype`, `/to-spec`, `/code-review`, `/pr` and `/handoff`.
 
-Run it without `--skills` if you already have them.
-
-## Per-project setup
 ```bash
-cp -r site-starter ~/sites/<name> && cd ~/sites/<name>
-git init
-npm init -y && npm i -D playwright && npx playwright install chromium   # gives Claude eyes
+cmake --build build
 ```
-Then, in Claude Code, run `/setup-matt-pocock-skills` once and answer it like this:
-- **Issue tracker:** local markdown (`.scratch/`), unless the client repo lives on GitHub and you want issues there.
-- **Docs location:** `docs/`.
 
-Optional `package.json` scripts:
-```json
-"scripts": {
-  "shots": "node scripts/screenshot.mjs http://localhost:3000",
-  "slop": "sh scripts/slop-scan.sh src"
+```bash
+ctest --test-dir build --output-on-failure
+```
+
+It runs on Linux and macOS.
+
+## The library
+
+```cpp
+#include <tessera/cot.hpp>
+using namespace tessera;
+
+auto report = cot::make_position_report("ANDROID-0001", "RAVEN-2", 34.7304, -86.5861);
+report.detail.remarks = "on the ridge";
+std::string xml = cot::to_xml(report);
+
+auto parsed = cot::parse(xml);
+if (!parsed.ok()) {
+    for (auto& issue : parsed.issues) std::cerr << issue.field << ": " << issue.message << '\n';
 }
 ```
-If Playwright can't download its browser, point the script at Chrome: `CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"`.
 
-**Using Husky** (or running `/setup-pre-commit`)? Husky replaces the global hook for that repo, so run this once inside the repo:
+The full example is in [`examples/position_report.cpp`](examples/position_report.cpp). The public API is in two headers: [`cot.hpp`](include/tessera/cot.hpp) for the model and [`net.hpp`](include/tessera/net.hpp) for networking.
+
+These detail elements are typed: `contact`, `__group`, `track` and `remarks`. Anything else in `<detail>` is kept as raw XML in `Detail::extra`.
+
+## The tool
+
 ```bash
-bash machine-setup/add-to-husky.sh
+tessera validate examples/broken.xml
+```
+```
+error    uid: uid is empty
+error    type: type 'a--G' is not a dash-separated CoT type such as a-f-G-U-C
+error    lat: lat 95 is outside -90..90
+error    ce: ce -1 must be zero or more
+error    stale: stale 2026-12-15T18:29:00.000Z is not after start 2026-12-15T18:30:00.000Z
+examples/broken.xml: invalid
 ```
 
-## The loop
-| # | You | Claude | Where |
-|---|---|---|---|
-| 0 | Answer questions | `/grill-me` → writes the brief and facts | `docs/brief.md`, `docs/copy.md` |
-| 1 | Pick the idea | Feature mining → one idea, signature feature, motif | brief |
-| 2 | Drop the safe 2 | 5 directions, most → least expected | — |
-| 3 | Pick one | `/prototype` → 3 switchable variants | throwaway branch |
-| 4 | — | Writes the design system | `docs/DESIGN.md` |
-| 5 | Approve (+ client) | v0 skeleton | — |
-| 6 | Approve | Plan, or `/to-spec` + `/to-tickets` | `docs/plans/`, `.scratch/` |
-| 7 | — | Build → screenshot → fix, two clean passes per section | `screenshots/` |
-| 8 | Confirm guessed facts | Real copy | `docs/copy.md` |
-| 9 | Start a fresh session | `anti-slop-audit` + `/code-review` | — |
-| 10 | — | Bolder pass | — |
-| 11 | Pick personas; do the "AI made this" test | Persona + accessibility review | `docs/personas.md` |
-| 12 | Merge | `/pr` with before/after screenshots | `docs/checklist.md` |
+Send a position report every 5 seconds, and watch the mesh in another terminal:
 
-You approve the idea, direction, structure, copy and anything the client sees. Claude iterates on look and feel. Full prompts are in `docs/prompts.md`.
-
-## What's in here
-```
-CLAUDE.md                     project rules; points at docs/, defines "done"
-CODING_STANDARDS.md           how code uses the tokens (read by /code-review)
-.claude/settings.json         attribution off for this project too
-.claude/skills/anti-slop-audit/  visual reviewer skill (run in a fresh session)
-docs/brief.md                 audience, one action, tone, one idea, constraints
-docs/DESIGN.md                tokens, type, layout, motion, defaults (on purpose only) and hard bans
-docs/LOOK.md                  the AI tells and what to do instead
-docs/copy.md                  voice, banned phrases, facts table, page copy
-docs/references/              client-world photos + what to take from each
-docs/plans/_template.md       plan-before-code template (small sites)
-docs/prompts.md               the 13 steps with copy-paste prompts
-docs/personas.md              critique personas (first-timer, hurried, skeptic, a11y, owner)
-docs/checklist.md             per-client ship checklist
-scripts/screenshot.mjs        375 / 768 / 1440 px screenshots + overflow & console checks
-scripts/slop-scan.sh          grep scanner for code-level tells; exits 1 for CI
-machine-setup/                settings, global commit hook, Husky helper, setup script
+```bash
+tessera send --lat 34.7304 --lon -86.5861 --callsign RAVEN-2 --count 10
 ```
 
-## Which skills do what
-| Skill | Source | Used at |
-|---|---|---|
-| frontend-design | Anthropic | Always on: baseline taste |
-| Impeccable (`/impeccable …`) | Paul Bakaus | Polish, typeset, audit; `document` makes DESIGN.md from an existing site |
-| `/grill-me`, `/grill-with-docs` | Matt Pocock | Step 0 |
-| `/prototype` | Matt Pocock | Step 3 |
-| `/to-spec`, `/to-tickets` | Matt Pocock | Step 6 (bigger builds) |
-| `/code-review` | Matt Pocock | Step 9 |
-| `/pr`, `/handoff` | Matt Pocock | Step 12; long sessions |
-| `anti-slop-audit` | this kit | Step 9 |
-| `design:accessibility-review` | Claude design plugin | Step 11 |
+```bash
+tessera listen
+```
+```
+listening on mcast://239.2.3.1:6969 (Ctrl+C to stop)
+18:32:44Z  a-f-G-U-C  RAVEN-2  34.73040,-86.58610  tessera-163e4819
+18:31:12Z  a-h-G-E-V  Vehicle 1  34.74110,-86.60120  marker-7f3a  "Two vehicles, heading west on the access road."
+```
 
-Pocock's plugin also brings `/tdd` and `/diagnosing-bugs`, which are worth using on your non-web projects. You can ignore `triage`, `wayfinder` and the rest for most website work. If you'd rather not load them at all, install with `npx skills@latest add mattpocock/skills` and pick only the skills above.
+### With a TAK Server
 
-## Add later, only when needed
-- Autonomous screenshot loops: the design-loop or ui-loop plugins.
-- Playwright MCP, if you'd rather Claude drive the browser directly than run `screenshot.mjs`.
-- CI: run `sh scripts/slop-scan.sh src` before every deploy.
+Plain TCP:
 
-Don't stack more design skills on top. Competing design systems are their own tell, and each skill costs tokens.
+```bash
+tessera listen --from tcp://tak.example.org
+```
+
+TLS uses the client certificate from your TAK Server's data package. Convert the `.p12` to PEM first:
+
+```bash
+openssl pkcs12 -in user.p12 -out user.pem -clcerts -nokeys
+```
+
+```bash
+openssl pkcs12 -in user.p12 -out user.key -nocerts
+```
+
+```bash
+openssl pkcs12 -in truststore-root.p12 -out ca.pem -nokeys
+```
+
+```bash
+tessera send --to tls://tak.example.org --cert user.pem --key user.key --key-password atakatak --ca ca.pem --lat 34.73 --lon -86.58 --callsign RAVEN-2
+```
+
+TAK Server usually starts forwarding other clients' traffic only after it has seen a message from you, so send a report first. If the server's certificate doesn't name its host, add `--no-verify-hostname`. The certificate chain is still checked.
+
+## How it's tested
+
+- 29 Catch2 test cases cover time parsing, real ATAK messages, every validation rule, round trips, escaping, stream framing (fed one byte at a time) and a TCP server that splits a message across reads.
+- The multicast loopback test sends and receives on a private group.
+- CI builds with `-Werror` on GCC, and runs the tests under AddressSanitizer and UBSan on Clang.
+- A libFuzzer target ([`tests/fuzz_parse.cpp`](tests/fuzz_parse.cpp)) checks that `parse` never crashes, and that anything it accepts survives a write and re-parse.
+- TLS was checked by hand against `openssl s_server` with mutual TLS: an encrypted client key, a wrong host name and a missing client certificate.
+
+## Security notes
+
+- pugixml doesn't process DTDs, so `<!ENTITY>` tricks (XXE, billion laughs) do nothing. A test checks this.
+- The stream framer caps a single message at 1 MiB, so a server that never closes `</event>` can't grow memory without limit.
+- Values are escaped on write, so a callsign can't inject markup.
+
+## Not included
+
+TAK Protocol v1 (protobuf), GeoChat, shapes and routes, emergency messages, IPv6 multicast, and Windows. The code is structured so each can be added without changing the existing API.
+
+## License
+
+MIT
