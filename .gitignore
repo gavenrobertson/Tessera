@@ -3,3 +3,4 @@ screenshots/
 .DS_Store
 build*/
 .cache/
+__pycache__/
