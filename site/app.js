@@ -463,7 +463,7 @@
     onFirstView(wire, play, 0.3);
   }
 
-  // ---------- Live picture: a recorded session through taky ----------
+  // ---------- Live picture: a recorded session through TAK Server ----------
   const PIC = window.TESSERA_PICTURE;
   const SVG_NS = "http://www.w3.org/2000/svg";
   const FRAMES = { // the legend's MIL-STD-2525 frames, in a 100 x 100 box
@@ -519,6 +519,28 @@
       log.append(row);
     }
 
+    // Scroll the log to its end so the top edge falls between rows, not
+    // through one: the shortfall becomes a little blank space at the bottom.
+    function pinLog() {
+      log.style.paddingBottom = "";
+      log.scrollTop = log.scrollHeight;
+      const top = log.scrollTop;
+      if (top <= 0) return;
+      for (const row of log.children) {
+        const bottom = row.offsetTop + row.offsetHeight;
+        if (bottom <= top) continue;
+        if (row.offsetTop < top) {
+          const base = parseFloat(getComputedStyle(log).paddingBottom) || 0;
+          log.style.paddingBottom = `${base + bottom - top}px`;
+          log.scrollTop = log.scrollHeight;
+        }
+        return;
+      }
+    }
+    addEventListener("resize", () => {
+      if (log.scrollHeight - log.scrollTop - log.clientHeight < 40) pinLog(); // only if the reader is at the end
+    });
+
     function select(uid) {
       const u = units.get(uid);
       if (!u) return;
@@ -567,12 +589,12 @@
       u.el.setAttribute("aria-label",
         `${m.callsign}, ${m.affiliation}, ${m.lat.toFixed(5)}, ${m.lon.toFixed(5)}. Show its last message.`);
       logLine(m.line, "");
-      log.scrollTop = log.scrollHeight;
+      pinLog();
       count.textContent = String(++received);
       if (follow) select(m.uid);
     }
 
-    // The packet's trip: phone, then taky, then the tablet.
+    // The packet's trip: phone, then TAK Server, then the tablet.
     function travel(m) {
       if (!relay.animate) return Promise.resolve();
       const frame = relay.getBoundingClientRect();

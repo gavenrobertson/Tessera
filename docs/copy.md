@@ -70,11 +70,11 @@ elevate · seamless · unleash · supercharge · journey · empower · boost · 
 #### Live picture
 - **Label:** `[ Live picture ]`
 - **Heading:** Sixteen reports through a real TAK Server.
-- **Intro:** Two phones and a tablet connected to taky, an open-source TAK Server, over mutual TLS. RAVEN-2 and RAVEN-3 report their positions as they walk. RAVEN-3 marks a civilian truck. RAVEN-2 reports movement in a treeline, then reports it again as hostile. The tablet runs `tessera listen`, which checks every message the server relays.
+- **Intro:** Two phones and a tablet connected over mutual TLS to TAK Server 5.7, the official server from the TAK Product Center, built from its public source. RAVEN-2 and RAVEN-3 report their positions as they walk. RAVEN-3 marks a civilian truck. RAVEN-2 reports movement in a treeline, then reports it again as hostile. The tablet runs `tessera listen`, which checks every message the server relays.
 - **Controls:** Pause / Play / Replay
 - **Panel titles:** Map: `TABLET · 16 of 16 relayed`. Log: `tessera listen`.
 - **Detail line:** Sent by DEVICE at +Ts, relayed back in N ms.
-- **Caption:** Recorded on Linux by `site/demo/capture_tak.py`: taky 0.10, three client certificates, 16 messages, none rejected. taky parses and rewrites what it relays, so the 34.7262 that RAVEN-2 sent came back as 34.726200.
+- **Caption:** Recorded on Linux by `site/demo/capture_tak.py`: TAK Server 5.7-RELEASE-14, three client certificates made by its own scripts, 16 messages, none rejected. The server stamps a `_flow-tags_` element into every report it relays, and each phone stays connected, as ATAK does.
 
 #### The review
 - **Heading:** Ten bugs a reviewer found, and the fixes.

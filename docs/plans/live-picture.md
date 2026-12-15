@@ -52,3 +52,7 @@ Show Tessera doing the job a TAK network does: several devices sending positions
 - [x] Real copy, in `docs/copy.md` first
 - [x] Reduced motion, visible focus, AA contrast, keyboard use of the map and editor
 - [x] Deployed, and checked on the live URL
+
+## Update: official TAK Server
+
+The recording now runs through the official TAK Server 5.7-RELEASE-14 (`takserver/`) instead of taky, with `TAK_SERVER` and `TAK_CERTS` set. Each phone holds one `tessera send --stream` connection, because TAK Server drops reports from a client that connects, sends and hangs up at once. taky is still the default when `TAK_SERVER` is unset.

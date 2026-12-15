@@ -294,7 +294,7 @@ button.unit:hover .unit-label { border-color: var(--ink); }
 .relay-packet.p-hostile { background: var(--hostile-fill); border-color: var(--hostile-on-ink); }
 .pic-log, .pic-msg { border-top: 1px solid var(--ink-soft); }
 .pic-log { min-height: 0; }
-.pic-log .term-body { min-height: 0; max-height: 18em; overflow-y: auto; }
+.pic-log .term-body { position: relative; min-height: 0; max-height: 18em; overflow-y: auto; }
 .pic-log .row { display: block; padding-left: 2ch; text-indent: -2ch; }
 .pic-log .term-body:focus-visible { outline: 2px solid var(--friend-on-ink); outline-offset: -4px; }
 .pic-msg-detail { margin: var(--space-2) var(--space-4) 0; font-size: 14px; color: var(--soft-on-ink); }

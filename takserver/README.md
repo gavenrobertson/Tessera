@@ -1,6 +1,6 @@
 # Running the official TAK Server against Tessera
 
-**Status: work in progress.** The source, certificates, database and config below are set up. The first build failed on rate limits from Maven Central and is running again through a mirror. The server hasn't been started against Tessera yet.
+**Status: working.** Release 5.7-RELEASE-14 builds, starts its config, messaging and API services, and relays between Tessera clients over mutual TLS. The site's Live picture section was recorded through it.
 
 The TAK Product Center publishes TAK Server's source under GPLv3 at <https://github.com/TAK-Product-Center/Server>. These scripts build release 5.7-RELEASE-14 and run it locally, so `tessera send` and `tessera listen` can talk to the real server over mutual TLS on port 8089.
 
@@ -26,5 +26,10 @@ Things that went wrong on the way, and the fixes now in `setup.sh`:
 - **Locale:** under an ASCII locale, `javac` rejects UTF-8 characters in the source. The build now runs with `C.UTF-8`.
 - **Admin UI lint:** the UI's old `react-scripts` rejects the newer eslint plugin npm installs. The build sets `DISABLE_ESLINT_PLUGIN=true`.
 - **PostGIS:** Ubuntu's PostGIS package needs the latest PostgreSQL 16 minor release. Run `apt-get install --only-upgrade postgresql-16` before setup, or `CREATE EXTENSION postgis` fails with an undefined symbol.
+
+What Tessera had to change to work with it:
+- **Server hello:** on connect, TAK Server sends a `t-x-takp-v` protocol message. `tessera listen` shows it, and the site's recording leaves it out.
+- **Fast one-shot sends:** a client that connects, sends and hangs up within a few milliseconds loses its report, because the server removes the subscription before it has finished setting it up. `tessera send` now waits for the protocol message before sending, and `--stream` keeps one connection open for many reports.
+- **Flow tags:** every relayed report comes back with a `_flow-tags_` element in its detail, which Tessera keeps as an unknown detail.
 
 Generated certificates and keys stay in the work folder (`build-takserver/`, ignored by git) and are never committed.

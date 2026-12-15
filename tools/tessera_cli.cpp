@@ -3,6 +3,7 @@
 #include "tessera/net.hpp"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <format>
@@ -21,6 +22,10 @@
 #include <thread>
 #include <vector>
 
+#include <cerrno>
+#include <poll.h>
+#include <unistd.h>
+
 namespace {
 
 using namespace std::chrono;
@@ -38,6 +43,8 @@ commands:
       --remarks TEXT
       --stale SECONDS     default: 60
       --file PATH         send this message instead of building one
+      --stream            send each event read from stdin as it arrives,
+                          all over one connection (as a device stays connected)
       --count N           send N times (default 1)
       --interval SECONDS  time between sends (default 5)
   listen                print incoming messages, one line each
@@ -73,7 +80,7 @@ struct UsageError : std::runtime_error {
 };
 
 Args parse_args(int argc, char** argv) {
-    static const std::vector<std::string> boolean = {"--pretty", "--raw", "--no-verify-hostname", "--help", "-h"};
+    static const std::vector<std::string> boolean = {"--pretty", "--raw", "--stream", "--no-verify-hostname", "--help", "-h"};
     Args a;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -198,7 +205,76 @@ int cmd_validate(const Args& a) {
     return 0;
 }
 
+// A TAK Server sends a protocol message (type t-x-takp-v) once it has set up a
+// new client, and drops reports from a client that sends and hangs up before
+// that. So on a stream, wait briefly for it before sending, as ATAK does.
+// Servers that don't send one (taky, openssl s_server) just cost the wait.
+void await_server_hello(tessera::net::Connection& conn, const tessera::net::Endpoint& ep) {
+    if (ep.kind == tessera::net::Endpoint::Kind::multicast) return;
+    const auto msg = conn.receive(std::chrono::milliseconds{1500});
+    if (!msg) return;
+    const auto parsed = tessera::cot::parse(*msg);
+    if (!parsed.event || parsed.event->type != "t-x-takp-v") return;
+    std::string version = "a TAK Server";
+    const auto at = msg->find("serverVersion=\"");
+    if (at != std::string::npos) {
+        const auto start = at + 15;
+        const auto end = msg->find('"', start);
+        if (end != std::string::npos) version = "TAK Server " + printable(msg->substr(start, end - start));
+    }
+    std::cerr << "connected to " << version << '\n';
+}
+
+// Reads CoT events from stdin as they arrive and sends each valid one over a
+// single connection. A TAK Server drops reports from a client that hangs up
+// right after sending, so a simulated device should stay connected like this.
+int cmd_send_stream(const Args& a) {
+    const auto ep = endpoint(a, "--to");
+    const auto conn = tessera::net::connect(ep, net_options(a));
+    await_server_hello(*conn, ep);
+    const bool stream = ep.kind != tessera::net::Endpoint::Kind::multicast;
+    tessera::net::StreamFramer framer;
+    long skipped = 0;
+    std::array<char, 8192> buf{};
+    while (!stop_requested) {
+        // Wait for stdin a little at a time, so Ctrl+C is seen while idle.
+        pollfd in{STDIN_FILENO, POLLIN, 0};
+        const int ready = ::poll(&in, 1, 200);
+        if (ready < 0 && errno == EINTR) continue;
+        if (ready < 0) throw std::runtime_error("can't wait for stdin");
+        // A TAK Server relays other clients' reports to us. Read and drop
+        // them, so the server's sends never back up, and a server that hung
+        // up is noticed now rather than at the next send.
+        while (stream && conn->receive(std::chrono::milliseconds{0})) {
+        }
+        if (ready == 0) continue;
+        const auto n = ::read(STDIN_FILENO, buf.data(), buf.size());
+        if (n < 0 && errno == EINTR) continue;
+        if (n < 0) throw std::runtime_error("can't read stdin");
+        if (n == 0) break;
+        framer.feed({buf.data(), static_cast<std::size_t>(n)});
+        while (auto msg = framer.next()) {
+            const auto result = tessera::cot::parse(*msg);
+            print_issues(result.issues);
+            if (!result.ok()) {
+                ++skipped;
+                std::cerr << "skipped an invalid message\n";
+                continue;
+            }
+            const auto xml = tessera::cot::to_xml(*result.event);
+            conn->send(xml);
+            std::cerr << "sent " << xml.size() << " bytes to " << ep.to_string() << '\n';
+        }
+    }
+    if (!stop_requested && framer.buffered() > 0) {
+        ++skipped;
+        std::cerr << "skipped an incomplete message at the end of the input\n";
+    }
+    return skipped == 0 ? 0 : 1;
+}
+
 int cmd_send(const Args& a) {
+    if (a.has("--stream")) return cmd_send_stream(a);
     const auto count = integer(a, "--count", 1, 1, 1'000'000);
     const auto interval_s = number(a, "--interval", 5);
     if (interval_s < 0 || interval_s > 86400) throw UsageError("--interval must be from 0 to 86400 seconds");
@@ -234,6 +310,7 @@ int cmd_send(const Args& a) {
     }
 
     const auto conn = tessera::net::connect(ep, net_options(a));
+    await_server_hello(*conn, ep);
     for (long i = 0; i < count && !stop_requested; ++i) {
         std::string xml;
         if (fixed) {

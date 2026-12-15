@@ -1,14 +1,20 @@
 #!/usr/bin/env python3
-"""Record a session through a real TAK Server (taky) for the project page.
+"""Record a session through a TAK Server for the project page.
 
-Starts taky with TLS and client certificates, has four simulated devices send
-positions through it with the real `tessera send`, and records what a fifth
-client, a `tessera listen` "tablet", receives. Writes site/demo/picture.js.
-The page replays this recording; it never makes up a message.
+Two simulated phones send positions through the server with the real
+`tessera send`, and a third client, a `tessera listen` "tablet", records what
+the server relays. Writes site/demo/picture.js. The page replays this
+recording; it never makes up a message.
+
+Two servers are supported:
+- The official TAK Server (see takserver/README.md), already running. Set
+  TAK_SERVER=localhost:8089 and TAK_CERTS to its certs/files folder, which must
+  hold RAVEN-2, RAVEN-3 and TABLET client certificates made by its makeCert.sh.
+- taky, an open-source TAK Server, started here with a temporary PKI. This is
+  the default: pip install taky "setuptools<81" (or set TAKY=/path/to/taky).
 
 Usage: python3 site/demo/capture_tak.py [path/to/tessera]   (default: build/tessera)
-Needs: a built tessera with TLS, openssl on PATH, and taky:
-       pip install taky "setuptools<81"     (or set TAKY=/path/to/taky)
+Needs: a built tessera with TLS, and openssl on PATH for the taky mode.
 """
 import html, json, math, os, pathlib, re, shutil, socket, subprocess, sys, tempfile, threading, time
 import xml.etree.ElementTree as ET
@@ -16,7 +22,10 @@ import xml.etree.ElementTree as ET
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 TESSERA = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / "build" / "tessera").resolve()
 TAKY = os.environ.get("TAKY") or shutil.which("taky")
-PORT = 18089
+TAK_SERVER = os.environ.get("TAK_SERVER")  # host:port of a running official TAK Server
+TAK_CERTS = os.environ.get("TAK_CERTS")
+HOST, PORT = (TAK_SERVER.rsplit(":", 1)[0], int(TAK_SERVER.rsplit(":", 1)[1])) if TAK_SERVER else ("localhost", 18089)
+KEY_PASSWORD = "atakatak"  # TAK Server's makeCert.sh default
 
 # Each step is a list of (device, uid, callsign, type, lat, lon, remarks).
 # RAVEN-2 leads a patrol north-east and RAVEN-3 follows one leg behind. A
@@ -91,14 +100,22 @@ cert_db = {d}/cert-db.txt
 
 
 def tls_args(user):
-    return ["--cert", f"{user}.pem", "--key", f"{user}.key", "--ca", "ca.pem"]
+    args = ["--cert", f"{user}.pem", "--key", f"{user}.key"]
+    if TAK_SERVER:
+        args += ["--key-password", KEY_PASSWORD]
+    return args + ["--ca", "ca.pem"]
+
+
+def is_control(cot_type):
+    """TAK Server's own messages, such as t-x-takp-v (protocol support), aren't reports."""
+    return cot_type.startswith("t-x-")
 
 
 class Listener:
     """A `tessera listen` client whose output lines are timestamped as they arrive."""
 
     def __init__(self, d, user, raw, t0):
-        self.cmd = ["tessera", "listen", "--from", f"tls://localhost:{PORT}", *tls_args(user), "--count", str(TOTAL)]
+        self.cmd = ["tessera", "listen", "--from", f"tls://{HOST}:{PORT}", *tls_args(user)]
         if raw:
             self.cmd.append("--raw")
         self.lines = []
@@ -116,20 +133,86 @@ class Listener:
 
     def wait_connected(self):
         if not self.connected.wait(timeout=15):
-            sys.exit("a listener didn't connect to taky:\n" + "\n".join(l for _, l in self.lines))
-        time.sleep(0.3)  # the server registers the client just after the handshake
+            sys.exit("a listener didn't connect to the server:\n" + "\n".join(l for _, l in self.lines))
+        time.sleep(1.0)  # the server sets up the client's subscription just after the handshake
 
-    def wait(self):
-        try:
-            self.proc.wait(timeout=30)
-        except subprocess.TimeoutExpired:
-            sys.exit(f"a listener got {len(self.lines)} lines and then nothing for 30 s")
+    def wait_for(self, done):
+        """Waits until done(lines) is true, then stops the listener."""
+        deadline = time.monotonic() + 30
+        while not done(self.lines):
+            if time.monotonic() > deadline:
+                self.stop()
+                sys.exit(f"a listener got {len(self.lines)} lines and then nothing for 30 s")
+            time.sleep(0.1)
+        self.stop()
         self.thread.join(timeout=5)
 
     def stop(self):
         if self.proc.poll() is None:
-            self.proc.kill()
-            self.proc.wait()
+            self.proc.terminate()  # tessera stops cleanly on SIGTERM
+            try:
+                self.proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait()
+
+
+class Device:
+    """A phone that stays connected, as ATAK does: one `tessera send --stream`
+    process for the whole session. Each report written to its stdin is checked
+    by tessera, written out by its writer and sent over the same connection."""
+
+    def __init__(self, d, name, t0):
+        self.name = name
+        self.cmd = ["tessera", "send", "--stream", "--to", f"tls://{HOST}:{PORT}", *tls_args(name)]
+        self.sent = []  # (time, line) for every "sent N bytes" line
+        self.other = []
+        self.proc = subprocess.Popen([str(TESSERA), *self.cmd[1:]], cwd=d, stdin=subprocess.PIPE,
+                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.thread = threading.Thread(target=self._read, args=(t0,), daemon=True)
+        self.thread.start()
+
+    def _read(self, t0):
+        for line in self.proc.stdout:
+            entry = (round(time.monotonic() - t0, 3), line.rstrip("\n"))
+            (self.sent if line.startswith("sent ") else self.other).append(entry)
+
+    def send(self, xml):
+        """Hands tessera one report and waits until it says it has sent it."""
+        before = len(self.sent)
+        self.proc.stdin.write(xml + "\n")
+        self.proc.stdin.flush()
+        deadline = time.monotonic() + 10
+        while len(self.sent) == before:
+            if self.proc.poll() is not None or time.monotonic() > deadline:
+                sys.exit(f"{self.name} didn't send: " + "\n".join(l for _, l in self.other))
+            time.sleep(0.01)
+        return self.sent[-1]
+
+    def stop(self):
+        if self.proc.poll() is None:
+            try:
+                self.proc.stdin.close()  # end of input: tessera closes the connection and exits
+                self.proc.wait(timeout=5)
+            except (OSError, subprocess.TimeoutExpired):
+                self.proc.kill()
+                self.proc.wait()
+        self.thread.join(timeout=5)
+
+
+def iso(t):
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(t)) + f".{int(t * 1000) % 1000:03d}Z"
+
+
+def report(uid, callsign, cot_type, lat, lon, remarks):
+    """A position report shaped like the ones `tessera send --lat --lon` builds."""
+    now = time.time()
+    detail = f'<contact callsign="{html.escape(callsign)}"/>'
+    if remarks:
+        detail += f"<remarks>{html.escape(remarks, quote=False)}</remarks>"
+    return (f'<event version="2.0" uid="{html.escape(uid)}" type="{cot_type}" how="m-g" time="{iso(now)}" '
+            f'start="{iso(now)}" stale="{iso(now + 60)}"><point lat="{lat:.4f}" lon="{lon:.4f}" hae="9999999.0" '
+            f'ce="9999999.0" le="9999999.0"/><detail>{detail}</detail></event>')
 
 
 def events_from_raw(lines):
@@ -227,19 +310,42 @@ def write_fallbacks(data):
     page.write_text(text)
 
 
+SUMMARY = re.compile(r"^\d\d:\d\d:\d\dZ  (\S+)  ")
+
+
+def summary_reports(lines):
+    """The report lines `tessera listen` printed, without its own notes
+    (listening on, issues, unreadable messages) or the server's control messages."""
+    return [l for l in lines if (m := SUMMARY.match(l[1])) and not is_control(m.group(1))]
+
+
+def raw_reports(lines):
+    return [e for e in events_from_raw(lines) if not is_control(describe(e[1])["type"])]
+
+
 def main():
     if not TESSERA.exists():
         sys.exit(f"build tessera first: {TESSERA} not found")
-    if not TAKY:
-        sys.exit('taky not found: pip install taky "setuptools<81", or set TAKY')
-    version = subprocess.run([sys.executable, TAKY, "--version"] if TAKY.endswith(".py") else [TAKY, "--version"],
-                             capture_output=True, text=True).stdout.strip().replace(" version", "") or "taky"
     devices = ["RAVEN-2", "RAVEN-3", "TABLET"]
+    if TAK_SERVER:
+        if not TAK_CERTS:
+            sys.exit("set TAK_CERTS to the TAK Server's certs/files folder")
+        version = "TAK Server"
+    else:
+        if not TAKY:
+            sys.exit('taky not found: pip install taky "setuptools<81", or set TAKY')
+        version = subprocess.run([sys.executable, TAKY, "--version"] if TAKY.endswith(".py") else [TAKY, "--version"],
+                                 capture_output=True, text=True).stdout.strip().replace(" version", "") or "taky"
     with tempfile.TemporaryDirectory() as tmp:
         d = pathlib.Path(tmp)
-        make_pki(d, devices)
-        taky = start_taky(d)
-        listeners = []
+        if TAK_SERVER:
+            for name in ["ca.pem", *(f"{u}.{ext}" for u in devices for ext in ("pem", "key"))]:
+                shutil.copy(pathlib.Path(TAK_CERTS) / name, d / name)
+            taky = None
+        else:
+            make_pki(d, devices)
+            taky = start_taky(d)
+        listeners, phones = [], {}
         try:
             t0 = time.monotonic()
             summary = Listener(d, "TABLET", False, t0)
@@ -247,47 +353,49 @@ def main():
             listeners = [summary, raw]
             for listener in listeners:
                 listener.wait_connected()
+            phones = {name: Device(d, name, t0) for name in ("RAVEN-2", "RAVEN-3")}
+            time.sleep(2.5)  # both phones connected and set up by the server
             sends = []
             for i, step in enumerate(STEPS):
                 for device, uid, callsign, cot_type, lat, lon, remarks in step:
-                    cmd = ["tessera", "send", "--to", f"tls://localhost:{PORT}", *tls_args(device),
-                           "--uid", uid, "--callsign", callsign, "--type", cot_type,
-                           "--lat", f"{lat:.4f}", "--lon", f"{lon:.4f}"]
-                    if remarks:
-                        cmd += ["--remarks", remarks]
-                    sent_at = round(time.monotonic() - t0, 3)
-                    r = subprocess.run([str(TESSERA), *cmd[1:]], cwd=d, capture_output=True, text=True, timeout=30)
-                    if r.returncode != 0:
-                        sys.exit(f"send failed: {r.stdout}{r.stderr}")
-                    sends.append({"step": i, "device": device, "t": sent_at, "cmd": cmd,
-                                  "out": (r.stdout + r.stderr).strip()})
+                    sent_at, out = phones[device].send(report(uid, callsign, cot_type, lat, lon, remarks))
+                    sends.append({"step": i, "device": device, "uid": uid, "t": sent_at, "out": out})
                     time.sleep(0.3)
                 time.sleep(0.7)
-            summary.wait()
-            raw.wait()
+            summary.wait_for(lambda lines: len(summary_reports(lines)) >= TOTAL)
+            raw.wait_for(lambda lines: len(raw_reports(lines)) >= TOTAL)
         finally:
+            for phone in phones.values():  # hang up only once the tablet has everything
+                phone.stop()
             for listener in listeners:
                 listener.stop()
-            taky.terminate()
-            try:
-                taky.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                taky.kill()
-                taky.wait()
-        server_log = [l.replace(str(d), "<tmp>") for l in (d / "taky.log").read_text().splitlines()
-                      if "COTServer" in l and "certificate" not in l]
+            if taky:
+                taky.terminate()
+                try:
+                    taky.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    taky.kill()
+                    taky.wait()
+        server_log = [] if TAK_SERVER else [
+            l.replace(str(d), "<tmp>") for l in (d / "taky.log").read_text().splitlines()
+            if "COTServer" in l and "certificate" not in l]
 
-    received = events_from_raw(raw.lines)
-    lines = [l for l in summary.lines if not l[1].startswith("listening on")]
+    # What the server said about itself, from its own messages to the tablet.
+    hello = next((x for _, x in events_from_raw(raw.lines) if describe(x)["type"] == "t-x-takp-v"), None)
+    if hello:
+        m = re.search(r'serverVersion="([^"]+)"', hello)
+        version = "TAK Server " + (m.group(1).removesuffix("-release") if m else "")
+    received = raw_reports(raw.lines)
+    lines = summary_reports(summary.lines)
     if len(received) != TOTAL or len(lines) != TOTAL:
         sys.exit(f"expected {TOTAL} messages, got {len(received)} raw and {len(lines)} summary lines")
     messages = []
     for send, (t, xml), (_, line) in zip(sends, received, lines):
         info = describe(xml)
-        if info["uid"] != send["cmd"][send["cmd"].index("--uid") + 1]:
+        if info["uid"] != send["uid"]:
             sys.exit("the relayed messages arrived out of order")
         messages.append({**info, "device": send["device"], "step": send["step"], "sent": send["t"],
-                         "received": t, "cmd": send["cmd"], "sent_out": send["out"], "line": line, "xml": xml})
+                         "received": t, "sent_out": send["out"], "line": line, "xml": xml})
 
     sheet = project(messages)
     for m in messages:
@@ -296,13 +404,16 @@ def main():
         "captured": time.strftime("%Y-%m-%d"),
         "sheet": sheet,
         "server": version,
+        "server_hello": hello,
+        "control_lines": [l for _, l in summary.lines if not l.startswith("listening on") and is_control(l.split()[1])],
         "listen_cmd": summary.cmd,
+        "send_cmds": {name: phone.cmd for name, phone in phones.items()},
         "listen_header": next(l for _, l in summary.lines if l.startswith("listening on")),
         "server_log": server_log[:12],
         "messages": messages,
     }
     target = pathlib.Path(__file__).with_name("picture.js")
-    target.write_text("// Generated by capture_tak.py from a real taky session. Don't edit by hand.\n"
+    target.write_text(f"// Generated by capture_tak.py from a real session through {version}. Don't edit by hand.\n"
                       "window.TESSERA_PICTURE = " + json.dumps(data, indent=1) + ";\n")
     write_fallbacks(data)
     print(f"wrote {target} and the no-JS picture in site/index.html: {len(messages)} messages through {version}")

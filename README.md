@@ -23,15 +23,13 @@ Its demo output comes from the real binary. After changing the library, run this
 python3 site/demo/capture.py
 ```
 
-The "Live picture" section replays a session recorded through [taky](https://pypi.org/project/taky/), an open-source TAK Server. Two simulated phones send 16 reports over mutual TLS with `tessera send`, and a `tessera listen` tablet records what the server relays. To record it again:
+The "Live picture" section replays a session recorded through the official TAK Server 5.7, built from the TAK Product Center's source (see [takserver/README.md](takserver/README.md)). Two simulated phones each hold one `tessera send --stream` connection and send 16 reports between them over mutual TLS, and a `tessera listen` tablet records what the server relays. To record it again with the server running:
 
 ```bash
-pip install taky "setuptools<81"
+TAK_SERVER=localhost:8089 TAK_CERTS=build-takserver/run/certs/files python3 site/demo/capture_tak.py
 ```
 
-```bash
-python3 site/demo/capture_tak.py
-```
+Without `TAK_SERVER`, the script starts [taky](https://pypi.org/project/taky/), a small open-source TAK server, instead (`pip install taky "setuptools<81"`).
 
 "Write your own" in Break the tablet runs `src/cot.cpp` in the browser, compiled to WebAssembly. Rebuild it with [Emscripten](https://emscripten.org) after changing the parser:
 
@@ -138,7 +136,13 @@ openssl pkcs12 -in truststore-root.p12 -out ca.pem -nokeys
 tessera send --to tls://tak.example.org --cert user.pem --key user.key --key-password atakatak --ca ca.pem --lat 34.73 --lon -86.58 --callsign RAVEN-2
 ```
 
-TAK Server usually starts forwarding other clients' traffic only after it has seen a message from you, so send a report first. If the server's certificate doesn't name its host, add `--no-verify-hostname`. The certificate chain is still checked.
+To send many reports over one connection, as a device stays connected, pipe CoT into `--stream`. Each event is checked, and an invalid one is skipped:
+
+```bash
+cat reports.xml | tessera send --stream --to tls://tak.example.org --cert user.pem --key user.key --key-password atakatak --ca ca.pem
+```
+
+TAK Server drops a report from a client that connects, sends and hangs up before the server has set up its subscription. So `tessera send` first waits up to 1.5 s for the server's protocol message, and prints the version it names (`connected to TAK Server 5.7-RELEASE-14-release`). TAK Server usually starts forwarding other clients' traffic only after it has seen a message from you, so send a report first. If the server's certificate doesn't name its host, add `--no-verify-hostname`. The certificate chain is still checked.
 
 ## How it's tested
 
