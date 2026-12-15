@@ -1,0 +1,15 @@
+#!/bin/sh
+# webfoot-attribution-hook
+# Strip AI attribution from commit messages, whatever the tool's settings say.
+sed -i.bak \
+  -e '/^[Cc]o-[Aa]uthored-[Bb]y:.*[Aa]nthropic/d' \
+  -e '/^[Cc]o-[Aa]uthored-[Bb]y:.*[Cc]laude/d' \
+  -e '/Generated with .*Claude/d' \
+  "$1" && rm -f "$1.bak"
+
+# Hand off to the repo's own commit-msg hook if it has one, since a global
+# core.hooksPath would otherwise skip it.
+repo_hook="$(git rev-parse --git-dir 2>/dev/null)/hooks/commit-msg"
+if [ -x "$repo_hook" ]; then
+  exec "$repo_hook" "$@"
+fi
