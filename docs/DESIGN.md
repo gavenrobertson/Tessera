@@ -1,6 +1,6 @@
 # Design system: <Client>
 
-> Written during the "Lock the system" step (prompt 2 in `docs/prompts.md`). Every screen follows this file. Change it on purpose, never by drift.
+> Written during the "Lock the system" step (step 4 in `docs/prompts.md`). Every screen follows this file. Change it on purpose, never by drift.
 
 ## Direction
 One sentence: the concept.

@@ -141,7 +141,7 @@ Copies `machine-setup/commit-msg` into your global hooks folder and points `git 
 Details:
 
 - If `core.hooksPath` is already set, it uses that folder. Otherwise it uses `~/.githooks`.
-- If a `commit-msg` hook already exists there and isn't this one (identified by the `webfoot-attribution-hook` marker), the script leaves it alone and asks you to merge the two by hand.
+- If a `commit-msg` hook already exists there and isn't this one (identified by the `tessera-attribution-hook` marker, or the older `webfoot-attribution-hook`), the script leaves it alone and asks you to merge the two by hand.
 - After cleaning the message, the hook runs the repo's own `.git/hooks/commit-msg` if there is one.
 - **Caveat:** a global `core.hooksPath` means git stops reading each repo's `.git/hooks/` folder. Only `commit-msg` is passed along. A repo-local `pre-commit` or `pre-push` in `.git/hooks/` won't run. Hook managers like Husky set their own path per repo and aren't affected (see [Husky](#using-husky)).
 - Skip this step with `--no-hook`.
