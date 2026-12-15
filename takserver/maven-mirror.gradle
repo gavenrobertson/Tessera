@@ -1,0 +1,12 @@
+// Sends Maven Central requests to Google's mirror of it (Maven Central rate-limits this machine).
+def mirror = "https://maven-central.storage-download.googleapis.com/maven2/"
+def redirect = { repo ->
+    if (repo instanceof MavenArtifactRepository && repo.url.toString().startsWith("https://repo.maven.apache.org/maven2")) {
+        repo.url = mirror
+    }
+}
+settingsEvaluated { s -> s.pluginManagement.repositories.all(redirect) }
+allprojects {
+    buildscript.repositories.all(redirect)
+    repositories.all(redirect)
+}
