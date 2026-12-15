@@ -33,6 +33,7 @@ A map sheet from a field kit: cool grid paper, near-black ink, MGRS grid labels 
   --friend-on-ink:  oklch(82% 0.08 225);
   --hostile-on-ink: oklch(74% 0.14 25);
   --ok-on-ink:      oklch(84% 0.10 150);
+  --soft-on-ink:    oklch(72% 0.02 250);  /* captions and dim lines on panels */
 
   --neutral-fill: oklch(91% 0.07 145);    /* 2525 neutral fill (bamboo green), motif only */
   --unknown-fill: oklch(94% 0.09 100);    /* 2525 unknown fill (light yellow), motif only */
@@ -57,7 +58,7 @@ A map sheet from a field kit: cool grid paper, near-black ink, MGRS grid labels 
 - **Display:** Barlow Condensed 800, uppercase, tight tracking. It has the narrow, plain letterforms of map marginalia and sign lettering, without the military-stencil cliché.
 - **Body:** IBM Plex Sans 400/600. It was drawn for engineering documentation, and it pairs with Plex Mono.
 - **Mono:** IBM Plex Mono 400/500. Used for XML, terminal output, and the bracketed grid-style labels (`[ 16S EB 040 160 ]`, `[ a-f-G-U-C ]`).
-- Hero 72–152 px vs body 17–18 px: about 8x. Weights 400 vs 800.
+- Hero 64–156 px (`clamp(64px, 11vw, 156px)`) vs body 17–20 px: about 8x. Weights 400 vs 800.
 - Body line length 60–72 characters. Body at least 17 px on mobile.
 
 ## Layout
@@ -79,23 +80,24 @@ A map sheet from a field kit: cool grid paper, near-black ink, MGRS grid labels 
   - `--friend-ink` on `--friend-fill`: 7.9
   - `--hostile-ink` on `--hostile-fill`: 7.8
   - `--hostile` on `--paper`: 5.6
-  - on `--ink` panels, `--paper`: 16.5; `--friend-on-ink`: 10.3; `--hostile-on-ink`: 7.2; `--ok-on-ink`: 11.2
+  - on `--ink` panels, `--paper`: 16.5; `--friend-on-ink`: 10.3; `--hostile-on-ink`: 7.2; `--ok-on-ink`: 11.2; `--soft-on-ink`: 7.2
 - Plain `--hostile` is never used on `--ink` (2.9:1).
 
 ## Motion
 The client asked for rich interaction and animation (Dec 2026), so motion is a feature here, not decoration. Every animation shows something true about the library:
-- **Hero mesh:** a small live map in the rail. Friendly and hostile symbols drift along tracks, and each "arrival" adds a line from a real `tessera listen` capture to the feed under it. The frames draw their outlines on load.
-- **Crosshair:** over the hero grid, a thin crosshair follows the pointer with a mono grid readout. Pointer devices only.
-- **Break the tablet:** choosing a tamper strikes through the old value and types the new one. The validator output types out line by line, and the verdict frame morphs between rectangle (accepted) and diamond (rejected).
-- **On the wire:** two terminals replay real captured sessions when scrolled into view. A packet travels the line between sender and listener for each send. There's a replay button.
+- **Load:** the header logo draws its frame, X and fill. The headline wipes in line by line, and the four legend frames draw their outlines in turn.
+- **Crosshair:** over the hero grid, a thin crosshair follows the pointer with a mono MGRS-style readout. Pointer devices only.
+- **Break the tablet:** choosing a tamper strikes through the old value and types the new one. The verdict goes neutral ("Checking…") while the validator output types out, then the frame morphs to a rectangle (accepted) or a diamond (rejected). Until the visitor picks an option, the demo steps through the options on its own while it's on screen. A **Pause** button stops it (WCAG 2.2.2). Screen readers get one status message per result.
+- **The tablet story:** seven cohort tablets fill in one after another, as each comes back.
+- **On the wire:** the terminals replay real captured sessions when scrolled into view. A packet travels the link between sender and listener for each send. There's a Replay button.
 - **Review:** each of the 10 hostile diamonds morphs into a friendly rectangle as the list scrolls in, and a counter runs from 0 to 10 fixed.
 
 Rules:
 - Easing is `--ease-out` only. No bounce or elastic, and no scrolljacking. Scroll position never moves on its own.
 - Hover changes color, underline or outline. Never scale.
-- Animations run once when their section first comes into view (IntersectionObserver), except the hero mesh, which loops quietly and pauses when off-screen or when the tab is hidden.
-- `prefers-reduced-motion`: everything appears in its final state, terminals show the full transcript, and the mesh stays still.
-- Without JS, every section shows its final content.
+- Animations run once when their section first comes into view (IntersectionObserver). The one exception is the demo's auto-cycle, which runs only while on screen and has a Pause button.
+- `prefers-reduced-motion`: everything appears in its final state, terminals show the full transcript, and the demo does not cycle.
+- Without JS, every section shows its final content: the message, all seven outputs, and the full transcripts. `site/demo/capture.py` writes them into `index.html`.
 
 ## Signature
 - **The one idea:** "Check every tablet."

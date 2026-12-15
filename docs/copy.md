@@ -79,6 +79,7 @@ elevate · seamless · unleash · supercharge · journey · empower · boost · 
   10. The framer recursed once per oversized event. → It loops.
 
 #### Use it
+- **Tabs:** C++ / Build / CLI / Tests (the real `ctest` run, captured by `capture.py`)
 - **Heading:** Two headers, one dependency.
 - **Intro:** `cot.hpp` for the model, `net.hpp` for the wire. pugixml is fetched if it isn't installed, and TLS turns on when OpenSSL is found.
 

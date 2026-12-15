@@ -84,8 +84,8 @@ window.TESSERA_DEMO = {
   "listen_cmd": "tessera listen --count 3",
   "listen_header": "listening on mcast://239.2.3.1:6969 (Ctrl+C to stop)",
   "received": [
-   "19:56:21Z  a-f-G-U-C  RAVEN-2  34.73040,-86.58610  tessera-1064247a  \"on the ridge\"",
-   "19:56:21Z  a-f-G-U-C  RAVEN-2  34.73110,-86.58740  tessera-d203a4d8  \"moving west\"",
+   "20:06:13Z  a-f-G-U-C  RAVEN-2  34.73040,-86.58610  tessera-576adcbf  \"on the ridge\"",
+   "20:06:13Z  a-f-G-U-C  RAVEN-2  34.73110,-86.58740  tessera-228fad6b  \"moving west\"",
    "18:31:12Z  a-h-G-E-V  Vehicle 1  34.74110,-86.60120  marker-7f3a  \"Two vehicles, heading west on the access road.\""
   ],
   "sends": [
@@ -127,6 +127,51 @@ window.TESSERA_DEMO = {
     ],
     "server_push": false
    }
+  ]
+ },
+ "ctest": {
+  "cmd": "ctest --test-dir build",
+  "tests": [
+   "1/36 Test  #1: parses Z times with and without fractions .....................   Passed    0.01 sec",
+   "2/36 Test  #2: applies numeric UTC offsets ...................................   Passed    0.00 sec",
+   "3/36 Test  #3: rejects times CoT doesn't allow ...............................   Passed    0.00 sec",
+   "4/36 Test  #4: formats with milliseconds and round-trips .....................   Passed    0.00 sec",
+   "5/36 Test  #5: reads a real ATAK position report .............................   Passed    0.00 sec",
+   "6/36 Test  #6: keeps remarks and unknown elements ............................   Passed    0.00 sec",
+   "7/36 Test  #7: reports malformed XML without throwing ........................   Passed    0.00 sec",
+   "8/36 Test  #8: rejects documents that aren't events ..........................   Passed    0.00 sec",
+   "9/36 Test  #9: lists every missing required attribute ........................   Passed    0.00 sec",
+   "10/36 Test #10: warns, not fails, on missing hae/ce/le ........................   Passed    0.00 sec",
+   "11/36 Test #11: bad numbers are errors, including nan and inf .................   Passed    0.00 sec",
+   "12/36 Test #12: does not expand entities from a DOCTYPE .......................   Passed    0.00 sec",
+   "13/36 Test #13: keeps attributes of modelled elements .........................   Passed    0.00 sec",
+   "14/36 Test #14: rejects a second root element .................................   Passed    0.00 sec",
+   "15/36 Test #15: rejects repeated attributes ...................................   Passed    0.00 sec",
+   "16/36 Test #16: rejects control characters XML forbids ........................   Passed    0.00 sec",
+   "17/36 Test #17: a fresh position report is valid ..............................   Passed    0.00 sec",
+   "18/36 Test #18: the broken fixture reports each problem .......................   Passed    0.00 sec",
+   "19/36 Test #19: type grammar ..................................................   Passed    0.00 sec",
+   "20/36 Test #20: atoms with an unknown affiliation or dimension are warnings ...   Passed    0.00 sec",
+   "21/36 Test #21: coordinates and errors are range-checked ......................   Passed    0.00 sec",
+   "22/36 Test #22: time ordering .................................................   Passed    0.00 sec",
+   "23/36 Test #23: detail sanity checks are warnings .............................   Passed    0.00 sec",
+   "24/36 Test #24: fixtures survive parse, write, parse unchanged ................   Passed    0.00 sec",
+   "25/36 Test #25: writes a compact, single-line message .........................   Passed    0.00 sec",
+   "26/36 Test #26: escapes text so a callsign can't inject markup ................   Passed    0.00 sec",
+   "27/36 Test #27: an event with no detail writes no <detail> ....................   Passed    0.00 sec",
+   "28/36 Test #28: doesn't invent group attributes that weren't there ............   Passed    0.00 sec",
+   "29/36 Test #29: endpoint parsing ..............................................   Passed    0.00 sec",
+   "30/36 Test #30: framer splits a TAK Server stream into events .................   Passed    0.00 sec",
+   "31/36 Test #31: framer isn't fooled by </event> in CDATA or comments ..........   Passed    0.00 sec",
+   "32/36 Test #32: framer skips many oversized events without recursing ..........   Passed    0.23 sec",
+   "33/36 Test #33: framer drops an event that grows past the limit ...............   Passed    0.00 sec",
+   "34/36 Test #34: framer ignores junk with no event in it .......................   Passed    0.00 sec",
+   "35/36 Test #35: multicast loopback: send then receive .........................   Passed    0.00 sec",
+   "36/36 Test #36: tcp: receives events a server streams .........................   Passed    0.02 sec"
+  ],
+  "summary": [
+   "100% tests passed, 0 tests failed out of 36",
+   "Total Test time (real) =   0.36 sec"
   ]
  }
 };

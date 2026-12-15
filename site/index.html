@@ -65,23 +65,53 @@
             <h2 class="label-h">[ Break the tablet ]</h2>
             <p class="breaker-intro">A position report from an ATAK phone. Tamper with it and see what <code>tessera validate</code> says. Every output was captured from the real binary.</p>
           </div>
-          <div class="tampers" role="radiogroup" aria-label="Tamper with the message">
-            <!-- Filled from demo/data.js -->
+          <div class="tamper-row">
+            <div class="tampers" role="radiogroup" aria-label="Tamper with the message"></div>
+            <button class="tool pause" type="button" aria-pressed="false" hidden>Pause</button>
           </div>
           <div class="console">
-            <pre class="xml" aria-label="The CoT message"><code></code></pre>
-            <div class="verdict-panel" aria-live="polite">
+            <pre class="xml" aria-label="The CoT message"><code><!-- demo:xml -->&lt;?xml version="1.0" encoding="UTF-8"?&gt;
+&lt;event version="2.0"
+       uid="ANDROID-589520ccfcd20f01"
+       type="a-f-G-U-C" how="h-e"
+       time="2026-12-15T18:30:00.000Z"
+       start="2026-12-15T18:30:00.000Z"
+       stale="2026-12-15T18:36:00.000Z"&gt;
+  &lt;point lat="34.7304" lon="-86.5861" hae="190.4" ce="9.9" le="9999999.0"/&gt;
+  &lt;detail&gt;
+    &lt;contact callsign="RAVEN-2" endpoint="192.168.1.24:4242:tcp"/&gt;
+    &lt;__group name="Cyan" role="Team Lead"/&gt;
+    &lt;track course="271.5" speed="1.2"/&gt;
+  &lt;/detail&gt;
+&lt;/event&gt;<!-- /demo:xml --></code></pre>
+            <div class="verdict-panel">
               <svg class="verdict-frame" viewBox="0 0 100 100" aria-hidden="true">
                 <polygon class="vf-shape" points="8,22 92,22 92,78 8,78"/>
                 <path class="vf-x" d="M8 22L92 78M92 22L8 78"/>
               </svg>
               <div class="verdict-body">
                 <p class="verdict">Accepted</p>
+                <p class="sr-only" role="status"></p>
                 <pre class="output"><span class="prompt">$ tessera validate position.xml</span>
 position.xml: ok</pre>
               </div>
             </div>
           </div>
+          <ol class="no-js-list">
+<!-- demo:tampers --><li><span class="label">Leave it alone</span><pre>position.xml: ok</pre></li>
+<li><span class="label">Empty the uid</span><pre>error    uid: uid is empty
+position.xml: invalid</pre></li>
+<li><span class="label">Move it to latitude 95</span><pre>error    lat: lat 95 is outside -90..90
+position.xml: invalid</pre></li>
+<li><span class="label">Make it stale before it starts</span><pre>error    stale: stale 2026-12-15T18:24:00.000Z is not after start 2026-12-15T18:30:00.000Z
+position.xml: invalid</pre></li>
+<li><span class="label">Give it two uids</span><pre>error    xml: the document has a repeated 'uid' attribute on &lt;event&gt;
+position.xml: invalid</pre></li>
+<li><span class="label">Hide a terminal escape in the remarks</span><pre>error    xml: the document has a control character XML doesn't allow
+position.xml: invalid</pre></li>
+<li><span class="label">Add a second event after it</span><pre>error    xml: the document has more than one root element
+position.xml: invalid</pre></li><!-- /demo:tampers -->
+          </ol>
         </div>
       </div>
     </section>
@@ -123,19 +153,33 @@ position.xml: ok</pre>
             <div class="term-pair">
               <figure class="term">
                 <figcaption class="label">sender · 239.2.3.1:6969</figcaption>
-                <pre class="term-body" data-term="send"></pre>
+                <pre class="term-body" data-term="send"><!-- demo:send -->$ tessera send --lat 34.7304 --lon -86.5861 --callsign RAVEN-2 --remarks "on the ridge"
+sent 386 bytes to mcast://239.2.3.1:6969
+$ tessera send --lat 34.7311 --lon -86.5874 --callsign RAVEN-2 --remarks "moving west"
+sent 385 bytes to mcast://239.2.3.1:6969
+$ tessera send --file hostile_marker.xml
+sent 566 bytes to mcast://239.2.3.1:6969<!-- /demo:send --></pre>
               </figure>
               <div class="link" aria-hidden="true"><span class="link-line"></span><span class="packet"></span></div>
               <figure class="term">
                 <figcaption class="label">listener</figcaption>
-                <pre class="term-body" data-term="listen"></pre>
+                <pre class="term-body" data-term="listen"><!-- demo:listen -->$ tessera listen --count 3
+listening on mcast://239.2.3.1:6969 (Ctrl+C to stop)
+20:06:13Z  a-f-G-U-C  RAVEN-2  34.73040,-86.58610  tessera-576adcbf  "on the ridge"
+20:06:13Z  a-f-G-U-C  RAVEN-2  34.73110,-86.58740  tessera-228fad6b  "moving west"
+18:31:12Z  a-h-G-E-V  Vehicle 1  34.74110,-86.60120  marker-7f3a  "Two vehicles, heading west on the access road."<!-- /demo:listen --></pre>
               </figure>
             </div>
           </div>
           <div class="wire-panel" role="tabpanel" id="panel-tls" aria-labelledby="tab-tls" hidden>
             <figure class="term term-solo">
               <figcaption class="label">client · mutual TLS · openssl s_server standing in for TAK Server</figcaption>
-              <pre class="term-body" data-term="tls"></pre>
+              <pre class="term-body" data-term="tls"><!-- demo:tls -->$ tessera listen --from tls://localhost:18089 --cert user.pem --key user.key --key-password atakatak --ca ca.pem --count 1
+listening on tls://localhost:18089 (Ctrl+C to stop)
+18:31:12Z  a-h-G-E-V  Vehicle 1  34.74110,-86.60120  marker-7f3a  "Two vehicles, heading west on the access road."
+$ tessera listen --from tls://localhost:18089 --ca ca.pem
+listening on tls://localhost:18089 (Ctrl+C to stop)
+tessera: TLS read failed: error:0A00045C:SSL routines::tlsv13 alert certificate required<!-- /demo:tls --></pre>
             </figure>
           </div>
           <p class="caption">Captured on Linux with the real binary by <code>site/demo/capture.py</code>.</p>
@@ -155,13 +199,13 @@ position.xml: ok</pre>
         <ol class="wide review">
           <li><svg class="rv-frame" viewBox="0 0 100 100" aria-hidden="true"><polygon points="8,22 92,22 92,78 8,78"/></svg><p>A quiet TLS 1.3 server could hang <code>receive</code> forever.</p><p class="fix">Non-blocking sockets with deadlines.</p></li>
           <li><svg class="rv-frame" viewBox="0 0 100 100" aria-hidden="true"><polygon points="8,22 92,22 92,78 8,78"/></svg><p>A TLS peer that hung up killed the process with SIGPIPE.</p><p class="fix">Signal blocked around OpenSSL writes.</p></li>
-          <li><svg class="rv-frame" viewBox="0 0 100 100" aria-hidden="true"><polygon points="8,22 92,22 92,78 8,78"/></svg><p><code>listen</code> printed escape sequences from the network to the terminal.</p><p class="fix">Rejected at parse time, replaced on print.</p></li>
+          <li><svg class="rv-frame" viewBox="0 0 100 100" aria-hidden="true"><polygon points="8,22 92,22 92,78 8,78"/></svg><p><code>listen</code> printed escape sequences from the network to the terminal.</p><p class="fix">Control characters rejected at parse time and replaced on print.</p></li>
           <li><svg class="rv-frame" viewBox="0 0 100 100" aria-hidden="true"><polygon points="8,22 92,22 92,78 8,78"/></svg><p>Relaying dropped unknown attributes on contact, group, track and remarks.</p><p class="fix">Kept and written back.</p></li>
           <li><svg class="rv-frame" viewBox="0 0 100 100" aria-hidden="true"><polygon points="8,22 92,22 92,78 8,78"/></svg><p>A second root element or a repeated attribute was accepted.</p><p class="fix">Both rejected.</p></li>
           <li><svg class="rv-frame" viewBox="0 0 100 100" aria-hidden="true"><polygon points="8,22 92,22 92,78 8,78"/></svg><p>A <code>&lt;/event&gt;</code> inside CDATA split a TCP stream.</p><p class="fix">The framer skips CDATA and comments.</p></li>
           <li><svg class="rv-frame" viewBox="0 0 100 100" aria-hidden="true"><polygon points="8,22 92,22 92,78 8,78"/></svg><p><code>--count nan</code> went through an undefined cast.</p><p class="fix">Whole numbers, range-checked.</p></li>
-          <li><svg class="rv-frame" viewBox="0 0 100 100" aria-hidden="true"><polygon points="8,22 92,22 92,78 8,78"/></svg><p>No connect or handshake timeout.</p><p class="fix">10 seconds each.</p></li>
-          <li><svg class="rv-frame" viewBox="0 0 100 100" aria-hidden="true"><polygon points="8,22 92,22 92,78 8,78"/></svg><p>IPv6 endpoints didn't parse.</p><p class="fix"><code>tls://[::1]:8089</code> works.</p></li>
+          <li><svg class="rv-frame" viewBox="0 0 100 100" aria-hidden="true"><polygon points="8,22 92,22 92,78 8,78"/></svg><p>No connect or handshake timeout.</p><p class="fix">10 s each.</p></li>
+          <li><svg class="rv-frame" viewBox="0 0 100 100" aria-hidden="true"><polygon points="8,22 92,22 92,78 8,78"/></svg><p>IPv6 endpoints didn't parse.</p><p class="fix"><code>[::1]:8089</code> works.</p></li>
           <li><svg class="rv-frame" viewBox="0 0 100 100" aria-hidden="true"><polygon points="8,22 92,22 92,78 8,78"/></svg><p>The framer recursed once per oversized event.</p><p class="fix">It loops.</p></li>
         </ol>
       </div>
@@ -179,6 +223,7 @@ position.xml: ok</pre>
               <button role="tab" id="tab-cpp" aria-controls="code-cpp" aria-selected="true">C++</button>
               <button role="tab" id="tab-build" aria-controls="code-build" aria-selected="false" tabindex="-1">Build</button>
               <button role="tab" id="tab-cli" aria-controls="code-cli" aria-selected="false" tabindex="-1">CLI</button>
+              <button role="tab" id="tab-tests" aria-controls="code-tests" aria-selected="false" tabindex="-1">Tests</button>
             </div>
             <button class="tool copy" type="button">Copy</button>
           </div>
@@ -203,6 +248,19 @@ ctest --test-dir build --output-on-failure</code></pre>
 tessera listen
 tessera listen --from tls://tak.example.org --cert user.pem --key user.key --ca ca.pem
 tessera validate message.xml</code></pre>
+<pre class="code-body" role="tabpanel" id="code-tests" aria-labelledby="tab-tests" hidden><code><!-- demo:ctest -->$ ctest --test-dir build
+1/36 Test  #1: parses Z times with and without fractions .....................   Passed    0.01 sec
+2/36 Test  #2: applies numeric UTC offsets ...................................   Passed    0.00 sec
+3/36 Test  #3: rejects times CoT doesn't allow ...............................   Passed    0.00 sec
+4/36 Test  #4: formats with milliseconds and round-trips .....................   Passed    0.00 sec
+5/36 Test  #5: reads a real ATAK position report .............................   Passed    0.00 sec
+6/36 Test  #6: keeps remarks and unknown elements ............................   Passed    0.00 sec
+...
+35/36 Test #35: multicast loopback: send then receive .........................   Passed    0.00 sec
+36/36 Test #36: tcp: receives events a server streams .........................   Passed    0.02 sec
+
+100% tests passed, 0 tests failed out of 36
+Total Test time (real) =   0.36 sec<!-- /demo:ctest --></code></pre>
         </div>
       </div>
     </section>

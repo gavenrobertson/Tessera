@@ -63,9 +63,13 @@
     const poly = $(".vf-shape", panel);
     const verdict = $(".verdict", panel);
     const output = $(".output", panel);
+    const status = $('[role="status"]', panel);
+    const pause = $(".pause", box);
     let run = 0;
     let userTookOver = false;
+    let paused = false;
     let visible = false;
+    const cycling = () => !userTookOver && !paused && visible;
 
     // Split the base message around one tamper: [{text, kind: "same"|"del"|"ins"}]
     function segments(t) {
@@ -131,6 +135,13 @@
         b.tabIndex = on ? 0 : -1;
       });
 
+      // Neutral while checking, so the last verdict doesn't sit over new output.
+      panel.classList.remove("rejected");
+      panel.classList.add("checking");
+      verdict.textContent = "Checking…";
+      status.textContent = "";
+      morph(poly, RECT, 300);
+
       const ins = render(segments(t));
       output.textContent = "";
       output.classList.add("caret");
@@ -153,13 +164,16 @@
       output.classList.remove("caret");
 
       const bad = t.exit !== 0;
+      panel.classList.remove("checking");
       panel.classList.toggle("rejected", bad);
       verdict.textContent = bad ? "Rejected" : "Accepted";
+      // One announcement per result, after the typing is done.
+      status.textContent = bad ? `Rejected. ${t.output[0]}` : "Accepted.";
       await morph(poly, bad ? DIAMOND : RECT);
 
-      // While nobody has picked one, step through them on their own.
+      // Until someone picks one or presses Pause, step through them on their own.
       await sleep(2600);
-      if (alive() && !userTookOver && visible) {
+      if (alive() && cycling()) {
         const i = DATA.tampers.indexOf(t);
         show(DATA.tampers[(i + 1) % DATA.tampers.length]);
       }
@@ -172,7 +186,11 @@
       b.setAttribute("role", "radio");
       b.dataset.id = t.id;
       b.textContent = t.label;
-      b.addEventListener("click", () => { userTookOver = true; show(t); });
+      b.addEventListener("click", () => {
+        userTookOver = true;
+        pause.hidden = true;
+        show(t);
+      });
       group.append(b);
     }
     // Arrow keys move between options, as in any radio group.
@@ -187,13 +205,24 @@
       next.click();
     });
 
+    pause.addEventListener("click", () => {
+      paused = !paused;
+      pause.setAttribute("aria-pressed", String(paused));
+      pause.textContent = paused ? "Play" : "Pause";
+      if (!paused) {
+        const i = DATA.tampers.findIndex((t) => $(`.tamper[data-id="${t.id}"]`, group).getAttribute("aria-checked") === "true");
+        show(DATA.tampers[(i + 1) % DATA.tampers.length]);
+      }
+    });
+
     show(DATA.tampers[0]);
     if (reduced) { userTookOver = true; return; }
+    pause.hidden = false;
     if ("IntersectionObserver" in window) {
       new IntersectionObserver((entries) => {
         const was = visible;
         visible = entries[0].isIntersecting;
-        if (visible && !was && !userTookOver) {
+        if (visible && !was && cycling()) {
           const current = DATA.tampers.find((t) => $(`.tamper[data-id="${t.id}"]`, group).getAttribute("aria-checked") === "true");
           const i = DATA.tampers.indexOf(current);
           show(DATA.tampers[(i + 1) % DATA.tampers.length]);
@@ -259,6 +288,9 @@
     const tls = $('[data-term="tls"]', wire);
     const packet = $(".packet", wire);
     const link = $(".link", wire);
+    // The page ships with the full transcripts for readers without JS; clear
+    // them so the replay can type them out.
+    [send, listen, tls].forEach((t) => { t.textContent = ""; });
     let run = 0;
 
     // Moves the packet from sender to listener: across on wide screens,
