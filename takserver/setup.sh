@@ -13,6 +13,9 @@ export JAVA_HOME=${JAVA_HOME:-/usr/lib/jvm/java-17-openjdk-amd64}
 # The source has UTF-8 characters; javac fails on them under an ASCII locale.
 export LC_ALL=C.UTF-8 LANG=C.UTF-8
 export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Dfile.encoding=UTF-8"
+# The admin UI pins old react-scripts, but npm pulls a newer eslint plugin that its lint
+# config rejects. Skip lint at build time; the UI is still built.
+export DISABLE_ESLINT_PLUGIN=true
 mkdir -p "$WORK"
 
 # 1. Source. The build reads its version from `git describe`, which needs an
