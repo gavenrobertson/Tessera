@@ -23,6 +23,12 @@ Its demo output comes from the real binary. After changing the library, run this
 python3 site/demo/capture.py
 ```
 
+It is live at <https://tessera.gaven-robertson.workers.dev>. To deploy it as a Cloudflare Worker, pack `site/` into one script and deploy it:
+
+```bash
+node scripts/build-worker.mjs && npx wrangler deploy
+```
+
 ## Build
 
 You need CMake 3.20+, GCC 11+ or Clang 14+, and optionally OpenSSL for TLS. pugixml and Catch2 are fetched automatically if they aren't installed.

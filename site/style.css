@@ -127,9 +127,9 @@ p { margin: 0 0 var(--space-4); max-width: 66ch; }
 }
 .button:hover { background: var(--friend-ink); color: var(--paper); }
 
-.legend { list-style: none; margin: var(--space-6) 0 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); align-content: start; }
+.legend { list-style: none; margin: var(--space-6) 0 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); align-content: start; }
 .legend li { display: flex; align-items: center; gap: var(--space-3); }
-.legend svg { width: 56px; height: 56px; flex: none; overflow: visible; }
+.legend svg { width: 44px; height: 44px; flex: none; overflow: visible; }
 .legend .label { white-space: nowrap; }
 
 .frame-outline { stroke: var(--ink); stroke-width: 3; }
