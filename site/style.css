@@ -237,6 +237,16 @@ p { margin: 0 0 var(--space-4); max-width: 66ch; }
 .packet { position: absolute; left: 50%; top: 0; width: 14px; height: 10px; margin-left: -7px; background: var(--friend-fill); border: 2px solid var(--friend-on-ink); opacity: 0; }
 .caption { font-size: 14px; color: var(--ink-soft); margin-top: var(--space-3); }
 
+/* ---------- Server side (in Live picture): TAK Server's own console ---------- */
+.server-side { margin-top: var(--space-6); border-top: 1px solid var(--ink-soft); padding-top: var(--space-4); }
+.server-side-h { margin: 0; }
+.server-side > p { max-width: 62ch; margin: var(--space-3) 0 0; }
+.shots { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); margin-top: var(--space-5); align-items: start; }
+.shot { margin: 0; }
+.shot img { display: block; width: 100%; max-width: 460px; height: auto; border: 1px solid var(--ink-soft); }
+.shot .caption { max-width: 46ch; }
+@media (min-width: 1024px) { .shots { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
 /* ---------- Write your own (in Break the tablet) ---------- */
 .own-note { margin: 0 0 var(--space-3); font-size: 15px; color: var(--ink-soft); }
 .xml-edit {

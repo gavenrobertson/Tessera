@@ -75,6 +75,10 @@ elevate · seamless · unleash · supercharge · journey · empower · boost · 
 - **Panel titles:** Map: `TABLET · 16 of 16 relayed`. Log: `tessera listen`.
 - **Detail line:** Sent by DEVICE at +Ts, relayed back in N ms.
 - **Caption:** Recorded on Linux by `site/demo/capture_tak.py`: TAK Server 5.7-RELEASE-14, three client certificates made by its own scripts, 16 messages, none rejected. The server stamps a `_flow-tags_` element into every report it relays, and each phone stays connected, as ATAK does.
+- **Server side label:** Server side
+- **Server side line:** TAK Server's own admin console during a live run of the same setup. Every client in it is Tessera: two phones that report every 2 seconds, and the tablet listening.
+- **Client Dashboard caption:** Client Dashboard, trimmed to five columns: three Tessera clients connected over TLS. The tablet only listens and never reports, so TAK lists its last report as 1970-01-01, the zero date.
+- **Version card caption:** Metrics Dashboard, version card: the release this page's recording ran through.
 
 #### The review
 - **Heading:** Ten bugs a reviewer found, and the fixes.

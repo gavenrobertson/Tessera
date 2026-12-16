@@ -248,6 +248,22 @@ listening on tls://localhost:8089 (Ctrl+C to stop)
             <pre class="term-body"><code></code></pre>
           </figure>
           <p class="caption">Recorded on Linux by <code>site/demo/capture_tak.py</code>: TAK Server 5.7-RELEASE-14, three client certificates made by its own scripts, 16 messages, none rejected. The server stamps a <code>_flow-tags_</code> element into every report it relays, and each phone stays connected, as ATAK does.</p>
+          <section class="server-side" aria-labelledby="server-side-h">
+            <h3 class="label server-side-h" id="server-side-h">Server side</h3>
+            <p>TAK Server's own admin console during a live run of the same setup. Every client in it is Tessera: two phones that report every 2 seconds, and the tablet listening.</p>
+            <div class="shots">
+              <figure class="shot">
+                <img src="img/tak-clients.webp" srcset="img/tak-clients.webp 1x, img/tak-clients@2x.webp 2x" width="460" height="337" loading="lazy" decoding="async"
+                  alt="TAK Server's Client Dashboard with columns Health, Username, Last Report, Processed and Protocol. TABLET has an orange health light and a last report of 1970-01-01, with 72 messages processed. RAVEN-2 and RAVEN-3 have green lights, last reported 2026-12-16 18:29:21, 36 messages each. All three use tls. Footer: TAK Server 5.7-RELEASE-14-release.">
+                <figcaption class="caption">Client Dashboard, trimmed to five columns: three Tessera clients connected over TLS. The tablet only listens and never reports, so TAK lists its last report as 1970-01-01, the zero date.</figcaption>
+              </figure>
+              <figure class="shot">
+                <img src="img/tak-version.webp" srcset="img/tak-version.webp 1x, img/tak-version@2x.webp 2x" width="436" height="234" loading="lazy" decoding="async"
+                  alt="TAK Server Metrics Dashboard card: TAK Server Version 5.7-RELEASE-14-release, Node ID abcc79c4acdd443a8d209c08d80c2db3, Server Start Time 2026-12-16T16:57:09.734Z.">
+                <figcaption class="caption">Metrics Dashboard, version card: the release this page's recording ran through.</figcaption>
+              </figure>
+            </div>
+          </section>
         </div>
       </div>
     </section>

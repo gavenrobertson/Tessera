@@ -29,6 +29,8 @@ The "Live picture" section replays a session recorded through the official TAK S
 TAK_SERVER=localhost:8089 TAK_CERTS=build-takserver/run/certs/files python3 site/demo/capture_tak.py
 ```
 
+Under it, two screenshots of TAK Server's own admin console (Client Dashboard and Metrics Dashboard) show a live run from the server's side, in `site/img/`.
+
 Without `TAK_SERVER`, the script starts [taky](https://pypi.org/project/taky/), a small open-source TAK server, instead (`pip install taky "setuptools<81"`).
 
 "Write your own" in Break the tablet runs `src/cot.cpp` in the browser, compiled to WebAssembly. Rebuild it with [Emscripten](https://emscripten.org) after changing the parser:
