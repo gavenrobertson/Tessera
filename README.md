@@ -1,791 +1,778 @@
+<img src="site/brand/logo.svg" alt="Tessera" height="56">
+
 # Tessera
 
-A project template for building websites with Claude Code that don't look AI-generated. Use it for client work, your own products, anything with a front page. Copy this folder for each new site, then follow `docs/prompts.md` from step 0.
+A small C++20 library for **Cursor on Target (CoT)** messages, the XML format that ATAK, WinTAK and TAK Server use to share positions, markers and alerts. It comes with a command-line tool that sends and receives CoT over UDP multicast or a TAK Server.
 
-"Client" in these files means whoever the site is for, including you.
+- **Parse** CoT XML into typed structs. Malformed input never throws: every problem comes back as an issue with a field name.
+- **Validate** against the CoT 2.0 base rules: required attributes, type grammar (`a-f-G-U-C`), ISO 8601 times, `stale` after `start`, and lat/lon and error ranges.
+- **Write** compact wire XML or indented XML. `<detail>` children the library doesn't model are kept and written back, so relaying a message never loses data.
+- **Send and receive** over the ATAK multicast mesh (`239.2.3.1:6969`), TAK Server over TCP (`8087`), or TLS with client certificates (`8089`).
+
+It's tested against real ATAK messages and the official TAK Server 5.7, fuzzed, and was fixed after an independent review found 10 bugs.
+
+**Project page:** <https://tessera.gaven-robertson.workers.dev>
 
 ---
 
 ## Contents
 
-- [Why this exists](#why-this-exists)
-- [What's in the box](#whats-in-the-box)
-- [Requirements](#requirements)
 - [Quick start](#quick-start)
-- [One-time setup (per computer)](#one-time-setup-per-computer)
-- [Per-project setup](#per-project-setup)
-- [The workflow](#the-workflow)
-- [The project rules (CLAUDE.md)](#the-project-rules-claudemd)
-- [How the design rules work](#how-the-design-rules-work)
-- [Tools reference](#tools-reference)
-  - [`scripts/screenshot.mjs`](#scriptsscreenshotmjs)
-  - [`scripts/slop-scan.sh`](#scriptsslop-scansh)
-  - [`anti-slop-audit` skill](#anti-slop-audit-skill)
-- [File-by-file reference](#file-by-file-reference)
-- [Which skills do what](#which-skills-do-what)
-- [Keeping AI attribution out of your history](#keeping-ai-attribution-out-of-your-history)
-- [Running the scanner in CI](#running-the-scanner-in-ci)
-- [Customizing the kit](#customizing-the-kit)
+- [CoT in two minutes](#cot-in-two-minutes)
+- [Build](#build)
+  - [Requirements](#requirements)
+  - [CMake options](#cmake-options)
+  - [What gets built](#what-gets-built)
+  - [Using Tessera in your own project](#using-tessera-in-your-own-project)
+- [The library](#the-library)
+  - [The event model](#the-event-model)
+  - [Parsing](#parsing)
+  - [Validation rules](#validation-rules)
+  - [Times](#times)
+  - [Writing](#writing)
+  - [Networking](#networking)
+- [The `tessera` tool](#the-tessera-tool)
+  - [`validate`](#validate)
+  - [`send`](#send)
+  - [`listen`](#listen)
+  - [Endpoints and connection options](#endpoints-and-connection-options)
+  - [Exit codes and output streams](#exit-codes-and-output-streams)
+- [With a TAK Server](#with-a-tak-server)
+  - [Connecting](#connecting)
+  - [How TAK Server behaves](#how-tak-server-behaves)
+  - [Running the official TAK Server locally](#running-the-official-tak-server-locally)
+- [Project page](#project-page)
+- [How it's tested](#how-its-tested)
+- [Security notes](#security-notes)
+- [Review fixes](#review-fixes)
+- [Repository layout](#repository-layout)
 - [Troubleshooting](#troubleshooting)
-- [FAQ](#faq)
-- [Add later, only when needed](#add-later-only-when-needed)
-
----
-
-## Why this exists
-
-Left alone, a model picks the most likely option at every step: the most likely font, the most likely palette, the most likely layout. Each choice is reasonable. Together they make the page every other generated site already has.
-
-So the problem isn't any one font or color. It's **choosing by default**. Inter, indigo or a centered hero can all be right, but only if someone chose them for a reason. The tells also change over time. In 2022–24 it was indigo gradients on Inter. In 2026 it's a cream background, an italic serif headline and a forest-green button.
-
-This kit turns that into process:
-
-1. **Decisions come before code.** A brief, one central idea, five directions (the safest two thrown out), real prototypes, and a locked design system, all before the first real section is built.
-2. **Defaults need a written reason.** `docs/DESIGN.md` lists the usual defaults. You can use any of them, but only after writing why under *Chosen on purpose*. A scanner checks the code against that list.
-3. **The render is what counts, not the code.** Every screen is screenshotted at three widths and looked at before it's called done.
-4. **The builder doesn't review its own work.** Reviews run in a fresh session.
-5. **You make the calls.** Claude iterates on look and feel. You approve the idea, the direction, the structure, the copy and anything the client sees.
-
-The test for the finished site: show it to someone and say "AI made this." If they believe you right away, it isn't done.
-
----
-
-## What's in the box
-
-| Part | What it does |
-|---|---|
-| `CLAUDE.md` | Rules Claude Code loads in every session: what to read first, plan before code, and what "done" means for a screen. |
-| `docs/` | The brief, design system, copy, references, personas, plans, checklist and the step-by-step prompts. Most are templates you fill in per project. |
-| `scripts/screenshot.mjs` | Screenshots a page at 375, 768 and 1440 px and reports horizontal overflow and console errors. |
-| `scripts/slop-scan.sh` | Finds code-level tells (default fonts, banned colors, filler copy) and fails with exit code 1 if it finds any. Works in CI. |
-| `.claude/skills/anti-slop-audit/` | A reviewer skill that audits the rendered page against your brief and design system. |
-| `.claude/settings.json` | Turns off Claude's commit and PR attribution for this project. |
-| `machine-setup/` | One-time computer setup: attribution off, a global commit hook, skill installs, and a Husky helper. |
-
----
-
-## Requirements
-
-| Tool | Why | Notes |
-|---|---|---|
-| [Claude Code](https://code.claude.com) | Runs the workflow | CLI, desktop, web or IDE extension |
-| Git | Version control, commit hook | |
-| Node.js 18+ and npm | `screenshot.mjs`, skill installs | The script uses ES modules and top-level `await` |
-| Playwright + Chromium | Lets Claude see the page | Installed per project, see below |
-| POSIX `sh` / `bash` | `slop-scan.sh`, setup scripts | macOS, Linux, or Git Bash on Windows |
-| Python 3 *or* Node | Merging into `~/.claude/settings.json` | Only for `setup-machine.sh` |
-
-The kit doesn't pick a framework. Plain HTML/CSS/JS, Astro, Next, Eleventy and SvelteKit all work. The scripts only need a URL to screenshot and a source folder to scan (default `src/`).
+- [Not included](#not-included)
+- [How this repo was made](#how-this-repo-was-made)
+- [License](#license)
 
 ---
 
 ## Quick start
 
 ```bash
-bash machine-setup/setup-machine.sh --skills
+git clone https://github.com/gavenrobertson/Tessera.git && cd Tessera
 ```
 
 ```bash
-cp -r Tessera ~/sites/<name> && cd ~/sites/<name>
+cmake -S . -B build && cmake --build build
 ```
 
 ```bash
-rm -rf .git && git init
+ctest --test-dir build --output-on-failure
 ```
+
+Check a message:
 
 ```bash
-npm init -y && npm i -D playwright && npx playwright install chromium
+build/tessera validate examples/broken.xml
+```
+```
+error    uid: uid is empty
+error    type: type 'a--G' is not a dash-separated CoT type such as a-f-G-U-C
+error    lat: lat 95 is outside -90..90
+error    ce: ce -1 must be zero or more
+error    stale: stale 2026-12-15T18:29:00.000Z is not after start 2026-12-15T18:30:00.000Z
+examples/broken.xml: invalid
 ```
 
-Then open Claude Code in the new folder, run `/setup-matt-pocock-skills` once, and start step 0:
+Watch the mesh in one terminal:
+
+```bash
+build/tessera listen
+```
+
+Send a position report from another:
+
+```bash
+build/tessera send --lat 34.7304 --lon -86.5861 --callsign RAVEN-2 --count 10
+```
+
+The first terminal prints a line per report:
 
 ```
-/grill-me I'm building a website for <client>. Interview me until you can
-fill in every section of docs/brief.md and the Facts table in docs/copy.md.
+listening on mcast://239.2.3.1:6969 (Ctrl+C to stop)
+18:32:44Z  a-f-G-U-C  RAVEN-2  34.73040,-86.58610  tessera-163e4819
 ```
 
-Each step after that is a copy-paste prompt in `docs/prompts.md`.
-
-The first command is per computer, the rest per project. `rm -rf .git` drops this template's history so the new site starts clean. Skip it if you copied the folder without `.git`.
+Any ATAK device on the same network segment sees RAVEN-2 on its map.
 
 ---
 
-## One-time setup (per computer)
+## CoT in two minutes
 
-```bash
-bash machine-setup/setup-machine.sh --skills
+A CoT message is one `<event>`: who or what, where, and for how long that's true.
+
+```xml
+<event version="2.0" uid="ANDROID-589520ccfcd20f01" type="a-f-G-U-C" how="h-e"
+       time="2026-12-15T18:30:00.000Z" start="2026-12-15T18:30:00.000Z" stale="2026-12-15T18:36:00.000Z">
+  <point lat="34.7304" lon="-86.5861" hae="190.4" ce="9.9" le="9999999.0"/>
+  <detail>
+    <contact callsign="RAVEN-2" endpoint="192.168.1.24:4242:tcp"/>
+    <__group name="Cyan" role="Team Lead"/>
+    <track course="271.5" speed="1.2"/>
+  </detail>
+</event>
 ```
 
-It's safe to run more than once. Each step:
-
-### 1. Turns off Claude attribution globally
-
-Sets this in `~/.claude/settings.json`:
-
-```json
-"attribution": { "commit": "", "pr": "", "sessionUrl": false }
-```
-
-- Your existing settings are merged, not replaced, and backed up first to `~/.claude/settings.json.bak`.
-- The old `includeCoAuthoredBy` key is removed.
-- The merge uses `python3`, then `python`, then `node`, whichever it finds first. If it finds none and you already have a settings file, it prints the JSON for you to add by hand and stops.
-- Start a new Claude Code session for the change to apply.
-
-### 2. Installs a global `commit-msg` hook
-
-Copies `machine-setup/commit-msg` into your global hooks folder and points `git config --global core.hooksPath` at it. The hook removes:
-
-- `Co-Authored-By:` lines that mention Anthropic or Claude. Human co-authors are kept.
-- Any `Generated with … Claude` line.
-
-Details:
-
-- If `core.hooksPath` is already set, it uses that folder. Otherwise it uses `~/.githooks`.
-- If a `commit-msg` hook already exists there and isn't this one (identified by the `tessera-attribution-hook` marker, or the older `webfoot-attribution-hook`), the script leaves it alone and asks you to merge the two by hand.
-- After cleaning the message, the hook runs the repo's own `.git/hooks/commit-msg` if there is one.
-- **Caveat:** a global `core.hooksPath` means git stops reading each repo's `.git/hooks/` folder. Only `commit-msg` is passed along. A repo-local `pre-commit` or `pre-push` in `.git/hooks/` won't run. Hook managers like Husky set their own path per repo and aren't affected (see [Husky](#using-husky)).
-- Skip this step with `--no-hook`.
-
-### 3. Prints your git identity
-
-Shows `user.name` and `user.email`, since that's who GitHub credits for each commit. If either says `<not set>`, set it:
-
-```bash
-git config --global user.name "Your Name"
-```
-
-```bash
-git config --global user.email "you@example.com"
-```
-
-### 4. Installs the skills (only with `--skills`)
-
-- **frontend-design** (Anthropic): baseline design taste, always on.
-- **Impeccable** (Paul Bakaus): polish, typesetting, audits, and `document` to build a DESIGN.md from an existing site.
-- **Matt Pocock's plugin**: `/grill-me`, `/prototype`, `/to-spec`, `/to-tickets`, `/code-review`, `/pr`, `/handoff` and more.
-
-Leave off `--skills` if you already have them. Each install prints a fallback command if it fails.
-
-### Options
-
-| Flag | Effect |
+| Part | Meaning |
 |---|---|
-| *(none)* | Attribution off, commit hook, print identity |
-| `--skills` | Also install the skills above |
-| `--no-hook` | Skip the global git hook |
+| `uid` | A stable id for the thing described. A later event with the same `uid` updates it. |
+| `type` | What it is, as dash-separated codes. `a-f-G-U-C` reads *atom, friendly, Ground, Unit, Combat*. |
+| `how` | How the position was made: `m-g` is machine GPS, `h-e` is a human estimate. |
+| `time` | When the message was made. |
+| `start` / `stale` | The window in which it's true. After `stale`, clients grey it out or drop it. |
+| `point` | WGS 84 `lat`/`lon` in degrees, `hae` (height above the ellipsoid), and `ce`/`le` (horizontal and vertical error), in metres. `9999999` means unknown. |
+| `detail` | Everything else: callsign, team, course and speed, remarks, and app-specific elements such as ATAK's `takv` and `status`. |
 
-### Check it worked
+The second letter of an `a-` type is the **affiliation**: `f` friend, `h` hostile, `n` neutral, `u` unknown, `a` assumed friend, `s` suspect, `p` pending, `j` joker, `k` faker, `o` none specified, `x` other. The third is the **battle dimension**: `G` ground, `A` air, `S` sea surface, `U` subsurface, `P` space, `F` special operations, `X` other. These map onto MIL-STD-2525 symbols: a friendly unit is a blue rectangle, a hostile one a red diamond.
 
-Make a test commit through Claude Code, then:
-
-```bash
-git log -1 --format=%B
-```
-
-There should be no `Co-Authored-By` or "Generated with Claude Code" line.
-
-### Undo
-
-```bash
-mv ~/.claude/settings.json.bak ~/.claude/settings.json
-```
-
-```bash
-git config --global --unset core.hooksPath
-```
-
-Then delete `~/.githooks/commit-msg`, or the hook in whatever folder your `core.hooksPath` pointed to.
+The three files in [`examples/`](examples/) are a real ATAK position report, a hostile marker placed by hand, and a message with five errors.
 
 ---
 
-## Per-project setup
+## Build
 
-### 1. Copy the kit
+### Requirements
 
-```bash
-cp -r Tessera ~/sites/<name> && cd ~/sites/<name>
-```
+| | Version | Notes |
+|---|---|---|
+| CMake | 3.20+ | |
+| Compiler | GCC 13+, or Clang with libstdc++ 13+ or libc++ 17+ | C++20 with `std::format` |
+| OpenSSL | 1.1.1+ | Optional. Without it, `tls://` endpoints are refused. |
+| pugixml | 1.11+ | Used if installed, otherwise v1.14 is fetched |
+| Catch2 | 3.x | Tests only. Used if installed, otherwise v3.7.1 is fetched |
+| OS | Linux or macOS | POSIX sockets. Windows isn't supported. |
 
-```bash
-rm -rf .git && git init
-```
-
-### 2. Give Claude eyes
-
-```bash
-npm init -y && npm i -D playwright && npx playwright install chromium
-```
-
-If Playwright can't download its browser, point the script at an installed Chrome instead:
+On Ubuntu 24.04:
 
 ```bash
-export CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+sudo apt-get install -y cmake g++ libssl-dev ninja-build
 ```
 
-### 3. Optional `package.json` scripts
+The default build type is `RelWithDebInfo`.
 
-```json
-"scripts": {
-  "shots": "node scripts/screenshot.mjs http://localhost:3000",
-  "slop": "sh scripts/slop-scan.sh src"
+### CMake options
+
+| Option | Default | Effect |
+|---|---|---|
+| `TESSERA_TLS` | `ON` | Link OpenSSL for `tls://`. If OpenSSL isn't found, CMake warns and builds without TLS. |
+| `TESSERA_BUILD_TOOLS` | `ON` at top level | Build the `tessera` tool and the `position_report` example |
+| `TESSERA_BUILD_TESTS` | `ON` at top level | Build the Catch2 tests |
+| `TESSERA_WERROR` | `OFF` | Treat warnings as errors. CI turns it on. |
+| `TESSERA_SANITIZE` | `OFF` | Build with AddressSanitizer and UBSan |
+| `TESSERA_FUZZ` | `OFF` | Build the libFuzzer target `fuzz_parse` (Clang only) |
+
+"At top level" means when Tessera is the project being built. When another project pulls it in, tools and tests are off unless that project turns them on.
+
+Warnings are strict on purpose: `-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion`.
+
+### What gets built
+
+| Path | What |
+|---|---|
+| `build/libtessera.a` | The library (static unless you set `BUILD_SHARED_LIBS`) |
+| `build/tessera` | The command-line tool |
+| `build/position_report` | [`examples/position_report.cpp`](examples/position_report.cpp): build a report, write it, read it back |
+| `build/tests/tessera_tests` | The test binary that `ctest` runs |
+| `build/fuzz_parse` | The fuzzer, with `-DTESSERA_FUZZ=ON` |
+
+`cmake --install build --prefix <dir>` installs `lib/libtessera.a`, `include/tessera/*.hpp` and `bin/tessera`. If pugixml was fetched rather than found, its library and headers are installed too.
+
+### Using Tessera in your own project
+
+Use `FetchContent` or `add_subdirectory` and link `tessera::tessera`. The install step doesn't write a CMake package file yet, so `find_package(tessera)` won't find it.
+
+```cmake
+include(FetchContent)
+FetchContent_Declare(tessera
+  GIT_REPOSITORY https://github.com/gavenrobertson/Tessera.git
+  GIT_TAG main)
+FetchContent_MakeAvailable(tessera)
+
+target_link_libraries(your_app PRIVATE tessera::tessera)
+```
+
+The public API is two headers: [`tessera/cot.hpp`](include/tessera/cot.hpp) for the model and [`tessera/net.hpp`](include/tessera/net.hpp) for networking. pugixml and OpenSSL are private dependencies and don't appear in either header.
+
+---
+
+## The library
+
+```cpp
+#include <tessera/cot.hpp>
+using namespace tessera;
+
+auto report = cot::make_position_report("ANDROID-0001", "RAVEN-2", 34.7304, -86.5861);
+report.detail.remarks = "on the ridge";
+std::string xml = cot::to_xml(report);
+
+auto parsed = cot::parse(xml);
+if (!parsed.ok()) {
+    for (auto& issue : parsed.issues) std::cerr << issue.field << ": " << issue.message << '\n';
 }
 ```
 
-Change the port and source folder to match your framework. Some examples: Vite and SvelteKit use `5173`, Astro uses `4321`, Next uses `3000`. Next puts code in `app/` or `src/app/`.
+The model is in `namespace tessera::cot` and networking in `tessera::net`.
 
-### 4. Set up the engineering skills
+### The event model
 
-In Claude Code, run `/setup-matt-pocock-skills` once and answer:
+```
+Event
+├── version            "2.0"
+├── uid, type, how     strings
+├── time, start, stale TimePoint (std::chrono::sys_time<milliseconds>, UTC)
+├── point: Point       lat, lon, hae, ce, le   (hae/ce/le default to cot::unknown = 9999999)
+└── detail: Detail
+    ├── contact  optional<Contact>   callsign, endpoint (optional), other
+    ├── group    optional<Group>     name, role, other       ← <__group>
+    ├── track    optional<Track>     course (° true), speed (m/s), other
+    ├── remarks  optional<Remarks>   text, other              ← assignable from a string
+    └── extra    vector<string>      any other <detail> child, as raw XML
+```
 
-- **Issue tracker:** local markdown (`.scratch/`), unless the client repo lives on GitHub and you want issues there.
-- **Docs location:** `docs/`.
+- **`other`** holds attributes the library doesn't model on those four elements, such as `phone` on `contact` or ATAK's `source`, `time` and `to` on `remarks`. They're written back on output.
+- **`extra`** holds every other child of `<detail>` (`takv`, `status`, `link`, TAK Server's `_flow-tags_`, …) as it came in.
+- Markup nested *inside* a modelled element, such as tags inside `<remarks>`, is not kept.
+- Every struct has a defaulted `operator==`, so a round trip can be checked with `==`.
 
-### Using Husky
+### Parsing
 
-Husky (or `/setup-pre-commit`) sets its own hooks folder for the repo, which overrides the global attribution hook. Run this once inside the repo after Husky is set up:
+```cpp
+cot::ParseResult parse(std::string_view xml);
+```
+
+- It never throws on bad input. Every problem is an `Issue { severity, field, message }`, where `field` names the attribute or element (`uid`, `lat`, `stale`, `xml`, …).
+- `result.event` is set whenever the document had an `<event>` root, **even if it has errors**, so a tool can show what it could read.
+- `result.ok()` is true when there's an event and no issue is an error. Warnings don't fail it.
+- Parsing also runs `validate`, skipping fields the parser already reported, so each field is reported once.
+
+### Validation rules
+
+```cpp
+std::vector<cot::Issue> validate(const cot::Event&);
+```
+
+`validate` checks an event you built in code. `parse` runs the same checks, plus the document checks at the top of the first table.
+
+**Errors** (the message is invalid):
+
+| Field | Rule |
+|---|---|
+| `xml` | Malformed XML (`malformed XML at byte N: …`) |
+| `xml` | More than one root element, or text outside the root |
+| `xml` | A repeated attribute (`a repeated 'uid' attribute on <event>`) |
+| `xml` | A control character XML 1.0 forbids, in text or an attribute |
+| `xml` | The root element isn't `<event>` |
+| `uid` `type` `how` `time` `start` `stale` | Missing |
+| `time` `start` `stale` | Not an ISO 8601 time (see [Times](#times)) |
+| `point` | No `<point>` element |
+| `lat` `lon` | Missing, or not a number |
+| `uid` | Empty |
+| `type` | Not dash-separated codes of letters, digits, `_` and `.` (`a--G` fails) |
+| `how` | Same grammar as `type` |
+| `lat` / `lon` | Outside -90..90 / -180..180 |
+| `hae` | Not a finite number |
+| `ce` / `le` | Negative |
+| `stale` | Not after `start` |
+
+**Warnings** (the message is still ok):
+
+| Field | Rule |
+|---|---|
+| `version` | Missing (2.0 is assumed), or not `2.0` |
+| `hae` `ce` `le` | Missing; `9999999` is used |
+| `type` | An `a-` type with an unknown affiliation (not one of `pufanshjkox`) or battle dimension (not one of `PAGSUXF`) |
+| `start` | Before `time` |
+| `callsign` | `<contact>` with an empty callsign |
+| `course` | Outside 0..360 |
+| `speed` | Negative |
+
+Numbers are read strictly: `nan`, `inf` and trailing text such as `34.7abc` are errors. A leading `+` is allowed.
+
+### Times
+
+```cpp
+std::optional<cot::TimePoint> parse_time(std::string_view);
+std::string format_time(cot::TimePoint);
+cot::TimePoint now();
+```
+
+The accepted form is `YYYY-MM-DDThh:mm:ss`, then an optional fraction, then `Z` or an offset `±hh:mm`. For example `2026-12-15T18:30:00Z`, `2026-12-15T18:30:00.123456Z` or `2026-12-15T12:30:00-06:00`.
+
+- A zone is required. A time with no `Z` or offset is rejected.
+- Fractions of any length are accepted and kept to the millisecond.
+- Lower-case `t` and `z` are accepted. Surrounding whitespace is trimmed.
+- Invalid dates (`2026-02-30`) are rejected. A leap second (`:60`) is read as `:59`.
+- `format_time` always writes UTC with milliseconds: `2026-12-15T18:30:00.000Z`.
+
+### Writing
+
+```cpp
+std::string to_xml(const cot::Event&, bool pretty = false);
+cot::Event make_position_report(std::string uid, std::string callsign, double lat, double lon,
+                                std::chrono::seconds stale_after = 60s, cot::TimePoint at = now());
+bool is_valid_type(std::string_view);
+```
+
+- Compact output (the default) is what goes on the wire. `pretty = true` indents with two spaces.
+- Every message starts with `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`.
+- Values are escaped, so a callsign can't add markup.
+- The output says the same thing as the input but isn't byte-identical. Typed `<detail>` children come first (`contact`, `__group`, `track`, `remarks`), then the extras in their original order. Numbers are written in their shortest exact form, so `9999999.0` becomes `9999999`.
+- `make_position_report` builds what ATAK sends every few seconds per device: type `a-f-G-U-C`, how `m-g`, `time` = `start` = `at`, `stale` = `at + stale_after`, unknown height and errors, and a `<contact>` with the callsign.
+
+Output of [`examples/position_report.cpp`](examples/position_report.cpp):
+
+```xml
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<event version="2.0" uid="ANDROID-0001" type="a-f-G-U-C" how="m-g" time="2026-12-16T16:59:15.312Z" start="2026-12-16T16:59:15.312Z" stale="2026-12-16T17:00:15.312Z">
+  <point lat="34.7304" lon="-86.5861" hae="9999999" ce="9999999" le="9999999" />
+  <detail>
+    <contact callsign="RAVEN-2" />
+    <remarks>on the ridge</remarks>
+  </detail>
+</event>
+callsign: RAVEN-2
+```
+
+### Networking
+
+```cpp
+#include <tessera/cot.hpp>
+#include <tessera/net.hpp>
+using namespace tessera;
+using namespace std::chrono_literals;
+
+auto conn = net::connect(*net::parse_endpoint("mcast"));
+conn->send(cot::to_xml(cot::make_position_report("ANDROID-0001", "RAVEN-2", 34.7304, -86.5861)));
+
+while (auto msg = conn->receive(500ms)) {
+    const auto parsed = cot::parse(*msg);
+    if (!parsed.ok()) continue;
+    std::cout << parsed.event->uid << ' ' << parsed.event->type << '\n';
+}
+```
+
+| API | Behavior |
+|---|---|
+| `parse_endpoint(text)` | Reads an endpoint string (see the table [below](#endpoints-and-connection-options)). Returns `nullopt` if it can't. |
+| `connect(endpoint, options)` | Opens the connection. Throws `std::runtime_error` if it can't, including when TLS isn't compiled in. Connecting and the TLS handshake time out after 10 s. |
+| `Connection::send(xml)` | Sends one message. Throws if the connection has failed. |
+| `Connection::receive(timeout)` | Returns the next complete message, or `nullopt` when the timeout passes. Throws when a stream is closed or fails. |
+| `tls_available()` | Whether this build has TLS |
+| `StreamFramer` | Splits a TCP byte stream into `<event>` documents, for code that brings its own sockets |
+
+`Options` holds `interface_ip` (multicast only: which local IPv4 address to send and join on) and `tls`: `cert_file`, `key_file`, `key_password`, `ca_file` (all PEM) and `verify_hostname` (default `true`).
+
+**Multicast** carries one event per UDP datagram. Sends use TTL 1, so they stay on the local network segment. Loopback is on, so a listener on the same machine hears its own sends. The socket sets `SO_REUSEADDR` and `SO_REUSEPORT`, so several listeners can share a port on one machine.
+
+**TCP and TLS** carry back-to-back `<event>` documents with no length prefix, as TAK Server sends them. The end tag is the frame boundary. The framer ignores an `</event>` inside CDATA or a comment, handles a self-closing `<event/>`, keeps an XML declaration that comes right before an event, and drops any message over 1 MiB.
+
+---
+
+## The `tessera` tool
+
+```
+tessera <command> [options]
+```
+
+`tessera --help` prints a summary. Each command is described below.
+
+### `validate`
+
+```
+tessera validate [FILE|-] [--pretty]
+```
+
+Checks one CoT document from a file, or from stdin if `FILE` is `-` or left out. It lists every issue, then prints `FILE: ok` or `FILE: invalid`. With `--pretty`, a valid message is printed back normalised and indented instead of `ok`.
 
 ```bash
-bash machine-setup/add-to-husky.sh
+tessera validate examples/atak_position.xml
 ```
-
-It adds the attribution-stripping block to the top of `.husky/commit-msg`, so tools later in the hook (such as commitlint) only see the cleaned message. If the file doesn't exist, it creates it. Running it twice does nothing the second time. Commit `.husky/commit-msg` so the hook applies on every machine.
-
----
-
-## The workflow
-
-Thirteen steps, 0–12. Each one forces a decision Claude would otherwise make by default. The full copy-paste prompts are in [`docs/prompts.md`](docs/prompts.md). 🧑 marks where you decide; Claude doesn't move past those without you.
-
-| # | Step | You | Claude | Output |
-|---|---|---|---|---|
-| 0 | Grill | Answer questions | `/grill-me` interviews you and looks things up | `docs/brief.md`, Facts in `docs/copy.md` |
-| 1 | Idea + signature | Pick the idea | Feature mining: one idea, a signature feature, a motif | "The one idea" + signature in the brief |
-| 2 | Directions 🧑 | Drop the safest 2 | 5 directions, most to least expected | Shortlist of 2–3 |
-| 3 | See them 🧑 | Pick one | `/prototype`: 3 switchable variants | Throwaway branch |
-| 4 | Lock the system | — | Writes the design system | `docs/DESIGN.md` |
-| 5 | v0 skeleton 🧑 | Approve (with the client) | Layout, tokens, placeholder blocks | Approved structure |
-| 6 | Plan 🧑 | Approve | Plan file, or `/to-spec` + `/to-tickets` | `docs/plans/` or `.scratch/` |
-| 7 | Build + visual loop | — | Build, screenshot, fix; two clean passes per section | `screenshots/`, one commit per section |
-| 8 | Real copy | Confirm guessed facts | Rewrites copy in the client's voice | `docs/copy.md` |
-| 9 | Review | Start a fresh session | `anti-slop-audit` + `/code-review` | Findings, then fixes |
-| 10 | Push it further | — | One layout move, one type moment, one client-specific interaction | — |
-| 11 | People 🧑 | Pick personas; do the "AI made this" test | Persona and accessibility reviews | `docs/personas.md` |
-| 12 | Ship | Merge | `/pr` with before/after screenshots | `docs/checklist.md` |
-
-### Why this order
-
-- **The one idea comes before directions**, because it should drive them. Directions made without an idea are just styles.
-- **Variants are judged as real pages, not paragraphs.** A direction that sounds good can look generic once it's built.
-- **Structure is approved at v0, while changes are cheap.** This is the moment to show the client.
-- **Copy goes in before review and personas**, because placeholder text hides the biggest problems.
-- **The reviewer is never the builder.** A session that made the choices will defend them.
-
-### Step by step
-
-<details>
-<summary><strong>0. Grill</strong>: fill in the brief</summary>
-
-`/grill-me` interviews you until it can fill in every section of `docs/brief.md` (audience, the one action, tone, constraints, trust signals) and the Facts table in `docs/copy.md`. It looks up what it can on its own (the client's current site, their Google listing) and asks you for the decisions.
-
-For a bigger build with its own vocabulary, such as an app or a site with many content types, use `/grill-with-docs`. It also writes a `GLOSSARY.md` and ADRs (records of why each decision was made).
-</details>
-
-<details>
-<summary><strong>1. The one idea + signature feature</strong></summary>
-
-Claude proposes three candidates for "the one idea": a single sentence, ideally a surprising or contrarian angle taken from the client's real world. For the one you pick, it:
-
-1. Lists the 6–8 claims the site makes to a visitor.
-2. Invents an interactive or animated section for each claim that lets the visitor *see* it's true: a race, a toggle, a before/after, a live counter, a map, a calendar, a demo.
-3. Picks one visual motif and says how every section uses it.
-4. Suggests 2–3 public-domain artworks and how to treat them in the brand color.
-5. Writes the section headlines.
-</details>
-
-<details>
-<summary><strong>2. Directions</strong> 🧑</summary>
-
-With the brief, `docs/LOOK.md` and your references in hand, Claude proposes five design directions, ordered from most to least expected. Each comes with a concept, a type pairing with a reason, an oklch palette, a layout idea, and how the motif shows up. It then says which of the top two are "AI default" territory.
-
-Throw out the safest one or two and keep a shortlist of 2–3.
-</details>
-
-<details>
-<summary><strong>3. See them</strong> 🧑</summary>
-
-`/prototype` builds the hero and first section in each shortlisted direction as switchable variants (`?variant=a`, `b`, `c`), then screenshots them side by side. Pick one, or take parts from each. The prototype goes on a side branch, never into main.
-
-There's an optional prompt at the end of `docs/prompts.md` that does the same with three parallel subagents instead of `/prototype`.
-</details>
-
-<details>
-<summary><strong>4. Lock the system</strong></summary>
-
-Claude fills in `docs/DESIGN.md`: tokens as CSS variables, type scale, spacing scale, radius, motion, and **Defaults and bans**. Every default the chosen direction uses gets a reason under *Chosen on purpose*. The rejected directions are recorded with why. Every later screen follows this file.
-</details>
-
-<details>
-<summary><strong>5. v0 skeleton</strong> 🧑</summary>
-
-Layout, tokens and labelled placeholder blocks only. No polish and no marketing copy. Screenshotted at 375 and 1440 px so you can approve the section order and grid. The hero must not be a centered headline over a button.
-</details>
-
-<details>
-<summary><strong>6. Plan</strong> 🧑</summary>
-
-- **Small site:** `docs/plans/<page>.md` from `docs/plans/_template.md`. No code until you approve it.
-- **Bigger build:** `/to-spec`, then `/to-tickets`. Each ticket is a thin slice: one section or one feature, end to end.
-</details>
-
-<details>
-<summary><strong>7. Build + the visual loop</strong></summary>
-
-One section per run:
-
-1. Build it against the plan or ticket.
-2. Run `node scripts/screenshot.mjs http://localhost:<port>` and open the PNGs.
-3. List every flaw in hierarchy, spacing, alignment, contrast and overflow, judged from the render rather than the code.
-4. Fix them all and screenshot again. Repeat until **two passes in a row find nothing**.
-5. Run `sh scripts/slop-scan.sh src`.
-6. Commit.
-
-A commit per section gives step 9 a clean point to compare against.
-</details>
-
-<details>
-<summary><strong>8. Real copy</strong></summary>
-
-All copy is rewritten in the voice from `docs/copy.md`, using the Facts table, with specific nouns, numbers, names and places. No line that could appear on a competitor's site unchanged. Claude lists every fact it had to guess so you can confirm it with the client.
-</details>
-
-<details>
-<summary><strong>9. Review</strong>: in a fresh session</summary>
-
-Not the session that built it.
-
-- **Visual:** `anti-slop-audit` on the running site. Then Claude names the most generic-looking section and redoes it three different ways.
-- **Code:** `/code-review since <main or the commit before the build started>`. It checks the code against `CODING_STANDARDS.md` and against the plan or spec.
-
-Paste both reports back into the build session and fix them there.
-</details>
-
-<details>
-<summary><strong>10. Push it further</strong></summary>
-
-"Clean but safe" isn't done. Add three deliberate moments: one unexpected layout move, one typographic moment, and one interaction specific to the client. Keep everything else quiet so those three stand out. Run the visual loop again afterwards.
-</details>
-
-<details>
-<summary><strong>11. People</strong> 🧑</summary>
-
-Claude reviews the rendered site as three personas from `docs/personas.md`, one at a time, keeping what it observed separate from what it assumed. Then run `design:accessibility-review` (or `/impeccable audit`). Also show the site to a real person and do the "AI made this" test.
-</details>
-
-<details>
-<summary><strong>12. Ship</strong></summary>
-
-Work through `docs/checklist.md`, then run `/pr` using the 375 and 1440 px screenshots as before/after evidence.
-</details>
-
-### Shortcuts
-
-- **Small site (1–3 pages, a week or less):** skip `/to-spec` and `/to-tickets` and use the plan template. Run `/prototype` with 2 variants. Keep every other step.
-- **Long build:** when a session gets long, run `/handoff` and continue in a fresh one.
-
----
-
-## The project rules (CLAUDE.md)
-
-Claude Code loads `CLAUDE.md` into every session in this folder. In short:
-
-**Read before any UI work, in this order:** `docs/brief.md`, `docs/DESIGN.md`, `docs/copy.md`, `CODING_STANDARDS.md`, `docs/LOOK.md`.
-
-**Stop if the foundations are empty.** If `brief.md` or `DESIGN.md` still has `<placeholders>`, Claude goes back to the first unfinished step in `docs/prompts.md` instead of inventing a brief or design system on the spot.
-
-**How work happens:**
-- Plan first: a plan file or spec, approved before code.
-- One section or feature at a time.
-- v0 before polish.
-- Colors, spacing, radius and fonts come only from the tokens.
-
-**Definition of done for any screen:**
-1. Screenshotted at 375, 768 and 1440 px, and the PNGs were looked at.
-2. Every flaw found is fixed, and a fresh pass finds nothing new.
-3. `slop-scan.sh` is clean, or each remaining hit is justified in DESIGN.md.
-4. Checked by eye against Defaults and bans (the scanner can't see layout).
-5. `prefers-reduced-motion` respected, keyboard focus visible, text contrast at least WCAG AA.
-
-**Review** runs in a fresh session. **Attribution** never appears in commits, PRs, comments or files.
-
-`CLAUDE.md` is kept short on purpose. Taste goes in `docs/DESIGN.md` and reusable process goes in `.claude/skills/`.
-
----
-
-## How the design rules work
-
-`docs/DESIGN.md` sorts the usual tells into two tiers.
-
-### Defaults: allowed, but only on purpose
-
-Any of these can be the right call. None of them may be used *because it's the default*.
-
-| Area | Defaults |
-|---|---|
-| Type | Inter, Roboto or Geist as the only typeface; italic serif display headline |
-| Color | Cream + serif + forest/sage green (any two); indigo/violet primaries; gradients and gradient text; glow on dark; pure white |
-| Components | Stock shadcn/Tailwind cards; large uniform rounding; pill buttons; centered hero + 3 cards + CTA; an icon above every heading |
-| Motion | Fade-up on every section; scale on hover |
-
-To use one, add a line under **Chosen on purpose** saying why it fits this brief better than the alternatives you considered:
-
-```markdown
-### Chosen on purpose
-- White page background: the product screenshots supply the color; everything
-  else stays quiet. Text is tinted near-black, borders tinted gray.
-- Inter for body and UI: a dense data tool, and Inter's tabular figures hold up
-  at 13 px. Display is Söhne Breit.
 ```
-
-No line, no use. "It's clean" or "it's modern" isn't a reason, and the audit will reject it.
-
-### Hard bans: almost never right
-
-Emoji as icons · pure `#000` · gray text on colored backgrounds · nested cards · bounce or elastic easing · scrolljacking · animating every element · mixed padding, near-miss alignment, text overflow · filler copy (the list is in `docs/copy.md`).
-
-### Fine when they fit
-
-Mesh or aurora backgrounds, bento grids and glassmorphism aren't tells on their own.
-
-### What to do instead
-
-`docs/LOOK.md` explains each tell and the move that replaces it: one idea that drives everything, proof instead of claims, one repeated motif, typography doing the heavy lifting, color sampled from the client's real world, real imagery (never stock), asymmetric layout, restrained motion, specific copy, and one moment of delight.
-
----
-
-## Tools reference
-
-### `scripts/screenshot.mjs`
-
-Screenshots a page at several widths so the render can be reviewed, and flags common problems.
+examples/atak_position.xml: ok
+```
 
 ```bash
-node scripts/screenshot.mjs <url> [name]
+sed 's/uid="ANDROID-589520ccfcd20f01"/uid="A" uid="B"/' examples/atak_position.xml | tessera validate
+```
+```
+error    xml: the document has a repeated 'uid' attribute on <event>
+-: invalid
 ```
 
-| Example | Result |
-|---|---|
-| `node scripts/screenshot.mjs http://localhost:3000` | `screenshots/home-375.png`, `home-768.png`, `home-1440.png` |
-| `node scripts/screenshot.mjs http://localhost:3000/about` | `screenshots/about-*.png` |
-| `node scripts/screenshot.mjs http://localhost:3000/about/team` | `screenshots/about-team-*.png` |
-| `node scripts/screenshot.mjs "http://localhost:5173/?variant=b" variant-b` | `screenshots/variant-b-*.png` |
+### `send`
 
-**Name:** the second argument if given. Otherwise it comes from the URL path, with non-alphanumeric runs turned into `-`, and `/` becomes `home`. The query string is ignored, so pass a name when you compare variants or they overwrite each other.
+Builds a position report and sends it:
 
-**Environment variables:**
+```bash
+tessera send --lat 34.7304 --lon -86.5861 --callsign RAVEN-2 --count 10
+```
 
-| Variable | Default | Effect |
+| Option | Default | |
 |---|---|---|
-| `WIDTHS` | `375,768,1440` | Comma-separated viewport widths |
-| `CHROME_PATH` | — | Use an installed Chrome instead of Playwright's Chromium |
-| `REDUCED_MOTION` | unset | Any value emulates `prefers-reduced-motion: reduce` |
+| `--lat DEG` `--lon DEG` | required | Must be finite numbers |
+| `--callsign NAME` | `TESSERA` | |
+| `--uid ID` | `tessera-XXXXXXXX` | A random id, made once per run |
+| `--type TYPE` | `a-f-G-U-C` | |
+| `--remarks TEXT` | — | |
+| `--stale SECONDS` | `60` | 1 s to 1 year |
+| `--count N` | `1` | Up to 1,000,000 |
+| `--interval SECONDS` | `5` | 0 to 86400; fractions allowed |
 
-**What it does at each width:**
-1. Opens the page with a viewport height of 812 (375 px), 1024 (768 px) or 900 (1440 px and any other width). Widths up to 768 px render at 2× pixel density.
-2. Waits for the network to go idle.
-3. Scrolls through the page in viewport-height steps to trigger lazy images and scroll reveals, then back to the top, and waits 800 ms for the load reveal to finish.
-4. Looks for **horizontal overflow**: any element whose right edge goes past the viewport, reporting up to five as `tag#id.class (right edge Npx)`.
-5. Saves a **full-page** PNG to `screenshots/`, which is in `.gitignore`.
-
-It also collects **console errors** and **uncaught page errors** and prints everything it found at the end.
-
-> **Note:** the script exits `0` even when it reports overflow or errors. It's a tool for looking, not a gate. Read its output, then open the PNGs.
-
-### `scripts/slop-scan.sh`
-
-Greps source files for code-level tells. It reads `docs/DESIGN.md` to tell a deliberate default from an unchosen one.
+Every send gets fresh `time`, `start` and `stale` values. The message is validated before the connection opens, so a bad value fails fast without sending anything:
 
 ```bash
-sh scripts/slop-scan.sh [folder]
+tessera send --lat 95 --lon 0
+```
+```
+error    lat: lat 95 is outside -90..90
+tessera: the message would be invalid; not sending it
 ```
 
-The folder defaults to `src`.
+**Send a file** with `--file PATH` (or `-` for stdin). It's validated and re-written compactly first. `--count` and `--interval` still apply.
 
-**Exit codes:** `0` clean · `1` something flagged · `2` folder not found.
-
-**Example output:**
-
-```
-== [DEFAULT, no reason in DESIGN.md] Inter (1)
-src/index.html:1:<style>body{font-family: Inter, sans-serif;color:#000}
-
-== [BAN] Pure black (1)
-src/index.html:1:<style>body{font-family: Inter, sans-serif;color:#000}
-
-== [BAN] Filler copy (1)
-src/index.html:3:<p>...</p>
-
-slop-scan: 3 flagged in src. Fix them, or for a default you mean to use, add
-the reason under 'Chosen on purpose' in docs/DESIGN.md.
+```bash
+tessera send --file examples/hostile_marker.xml
 ```
 
-When a default is justified, it's listed under "Defaults in use, with a reason in DESIGN.md" instead of being flagged.
+**Stream** many events over one connection with `--stream`. Events are read from stdin as they arrive. Each one is checked, and an invalid one is skipped with its issues printed. This is how a simulated device should talk to a TAK Server (see [How TAK Server behaves](#how-tak-server-behaves)).
 
-**What it checks:**
-
-| Tier | Check | Catches | Unlocked by a Chosen on purpose line mentioning… |
-|---|---|---|---|
-| Default | Inter / Roboto / Geist | `font-family: Inter`, `family=Inter` (Google Fonts), `geist/font` | the font's name |
-| Default | Indigo / violet / purple | `indigo-500`-style classes, common indigo/violet hexes | `indigo`, `violet` or `purple` |
-| Default | Gradient text | `bg-clip-text`, `background-clip: text`, transparent text fill | `gradient` |
-| Default | Gradient fills | `bg-gradient-to-*`, `linear-gradient(`, `radial-gradient(` | `gradient` |
-| Default | Cream background | Common cream hexes, `bg-stone-50`, `bg-amber-50` | `cream` |
-| Default | Stock shadcn card | `rounded-lg border bg-card shadow-sm` | `shadcn` |
-| Default | Large rounding / pills | `rounded-2xl`, `rounded-3xl`, `rounded-full` | `round` or `pill` |
-| Default | Scale on hover | `hover:scale-*`, `:hover { transform: scale… }` | `scale` |
-| Default | Pure white | `#fff`, `#ffffff`, `bg-white`, `text-white`, `rgb(255,255,255)`, `: white` | `white` or `#fff` |
-| Default | Glow shadow | Colored Tailwind shadows, `box-shadow: … 0 0 NNpx` | `glow` |
-| Ban | Pure black | `#000`, `#000000`, `bg-black`, `text-black`, `rgb(0,0,0)` | — |
-| Ban | Bounce / elastic | `animate-bounce`, `ease-bounce`, `easeOutBack`, `cubic-bezier` with a negative value | — |
-| Ban | Emoji | A set of common "icon" emoji | — |
-| Ban | Filler copy | The banned phrases from `docs/copy.md` | — |
-
-**How unlocking works:** the scanner reads the text under `### Chosen on purpose` in DESIGN.md, skipping the template's `<placeholder>` lines, and looks for the keyword. It's a keyword match, so it can't judge whether your reason is any good. That's the job of the review in step 9.
-
-**Exceptions for one line:** add a comment containing `slop-ok` to that line and it's skipped. Use it for real one-offs, like a third-party embed you can't change.
-
-**Other details:**
-- **Scanned:** `.html .htm .css .scss .js .jsx .ts .tsx .vue .svelte .astro .md .mdx .njk .liquid .php`
-- **Skipped:** `node_modules`, `dist`, `build`, `.next`, `.astro`, `.git`
-- **Another design file:** set `DESIGN_FILE=path/to/DESIGN.md`.
-- At most 15 hits are shown per check, followed by a count of the rest.
-- It doesn't scan `docs/`. Those files name the tells on purpose, so they'd all be flagged.
-
-**What it can't see:** layout. A centered hero over three cards, weak hierarchy, cramped spacing and overflow only show in the render. That's what the screenshot loop and the audit are for.
-
-### `anti-slop-audit` skill
-
-Lives in `.claude/skills/anti-slop-audit/SKILL.md`. Run it in a **fresh session**, not the one that built the page:
-
-```
-Use the anti-slop-audit skill on http://localhost:<port>.
+```bash
+cat reports.xml | tessera send --stream --to tls://tak.example.org --cert user.pem --key user.key --key-password atakatak --ca ca.pem
 ```
 
-It:
-1. Reads the brief, DESIGN.md (especially Defaults and bans and Chosen on purpose), LOOK.md and copy.md.
-2. Takes screenshots and bases its visual findings on the PNGs. If it can't take them, it marks every visual finding "from code only".
-3. Runs `slop-scan.sh` and checks each hit by hand.
-4. Goes through 14 tells and marks each one **absent**, **present: chosen on purpose** or **present: default**, with evidence. It judges the written reasons too.
-5. Checks the positive moves: a palette from the client's world, real imagery, typography doing the work, one idea, a signature feature only this client could have, a repeated motif.
-6. Answers the glance test honestly.
+In stream mode over TCP or TLS, `send` reads and throws away whatever the server relays back, so the server never stalls, and it notices a server that hangs up straight away. It exits 1 if any event was skipped, including an unfinished one at the end of the input.
 
-Its report has four parts: **Verdict**, **Findings** (a table, most severe first, with screenshot or `file:line` evidence and a fix), **Most generic section** (with three redesigns), and **What's working**. It doesn't fix anything. You take the report back to the build session.
+### `listen`
+
+```
+tessera listen [--from ENDPOINT] [--count N] [--raw]
+```
+
+Prints one line per incoming message until Ctrl+C, or until `--count` messages have arrived:
+
+```
+listening on mcast://239.2.3.1:6969 (Ctrl+C to stop)
+16:59:24Z  a-f-G-U-C  RAVEN-2  34.73040,-86.58610  ANDROID-RAVEN-2
+18:31:12Z  a-h-G-E-V  Vehicle 1  34.74110,-86.60120  marker-7f3a  "Two vehicles, heading west on the access road."
+```
+
+The columns are the event's own `time` (not when it arrived), `type`, the callsign (`-` if none), lat/lon to five decimals, and the `uid`. After those come `[stale]` if `stale` has passed, the remarks in quotes, and `[invalid]` if the message failed validation. A message that isn't an event at all prints `unreadable message (N bytes)`, followed by its issues.
+
+`--raw` prints each message's XML instead.
+
+Control characters from the network are replaced with `?` in both modes, so a message can't move the cursor, retitle the terminal or fake extra lines. `--raw` keeps newlines and tabs.
+
+### Endpoints and connection options
+
+`--to` (send) and `--from` (listen) take:
+
+| Endpoint | Means | Default port |
+|---|---|---|
+| `mcast` or `multicast` | The ATAK SA mesh, `239.2.3.1:6969` (the default) | — |
+| `mcast://GROUP[:PORT]` or `udp://…` | Another multicast group | `6969` |
+| `tcp://HOST[:PORT]` | TAK Server, plain TCP | `8087` |
+| `tls://HOST[:PORT]` or `ssl://…` | TAK Server, TLS | `8089` |
+
+IPv6 addresses go in brackets when there's a port: `tcp://[::1]:8087`.
+
+| Option | For | |
+|---|---|---|
+| `--iface IP` | multicast | Local IPv4 address to send and join on, when the machine has more than one network |
+| `--cert PEM` `--key PEM` | tls | Client certificate and private key |
+| `--key-password PW` | tls | Password for an encrypted key. TAK Server's default is `atakatak`. |
+| `--ca PEM` | tls | CA to trust for the server's certificate |
+| `--no-verify-hostname` | tls | Check the certificate chain but not the server's name |
+
+### Exit codes and output streams
+
+| Code | When |
+|---|---|
+| `0` | Valid, sent, or listened without error |
+| `1` | An invalid message, a network or file error, or `send --stream` skipped an event |
+| `2` | A usage error: no command, an unknown command, a missing or bad option value, or an unreadable endpoint |
+
+Results go to **stdout**: `validate`'s verdict and `--pretty` XML, and `listen`'s lines. Issues, progress (`sent 354 bytes to …`, `listening on …`) and errors go to **stderr**. So `tessera listen > log.txt` records only messages, and `tessera validate --pretty in.xml > clean.xml` writes only XML.
 
 ---
 
-## File-by-file reference
+## With a TAK Server
+
+### Connecting
+
+Plain TCP:
+
+```bash
+tessera listen --from tcp://tak.example.org
+```
+
+TLS uses the client certificate from your TAK Server's data package. Convert the `.p12` files to PEM first:
+
+```bash
+openssl pkcs12 -in user.p12 -out user.pem -clcerts -nokeys
+```
+
+```bash
+openssl pkcs12 -in user.p12 -out user.key -nocerts
+```
+
+```bash
+openssl pkcs12 -in truststore-root.p12 -out ca.pem -nokeys
+```
+
+```bash
+tessera send --to tls://tak.example.org --cert user.pem --key user.key --key-password atakatak --ca ca.pem --lat 34.73 --lon -86.58 --callsign RAVEN-2
+```
+
+If the server's certificate doesn't name the host you connect to, add `--no-verify-hostname`. The certificate chain is still checked.
+
+### How TAK Server behaves
+
+- **The server hello.** Once TAK Server has set up a new client, it sends a protocol message of type `t-x-takp-v`. `tessera send` waits up to 1.5 s for it and prints the version it names (`connected to TAK Server 5.7-RELEASE-14-release`). Servers that don't send one (taky, `openssl s_server`) just cost the wait.
+- **One-shot sends can be dropped.** A client that connects, sends and hangs up within a few milliseconds loses its report, because the server removes the subscription before it has finished setting it up. The wait above fixes single sends. For many reports, keep one connection open with `--stream`.
+- **Send before you listen.** TAK Server usually starts forwarding other clients' traffic only after it has seen a message from you.
+- **Flow tags.** Relayed reports come back with a `_flow-tags_` element in `<detail>`. Tessera keeps it as an unknown detail.
+
+### Running the official TAK Server locally
+
+The TAK Product Center publishes TAK Server's source under GPLv3. [`takserver/`](takserver/) builds release 5.7-RELEASE-14 from that source and runs it locally with mutual TLS on 8089, so `tessera` can be tested against the real server.
+
+```bash
+takserver/setup.sh
+```
+
+```bash
+takserver/start.sh
+```
+
+You need git, Java 17, PostgreSQL 16 with PostGIS, and sudo for the database role. `setup.sh` clones and builds the server, creates its database, and makes a CA, a server certificate, and client certificates for RAVEN-2, RAVEN-3, TABLET and admin with TAK Server's own scripts. `start.sh` starts the config, messaging and API services and writes their logs to `build-takserver/run/`. The admin UI is at `https://localhost:8443`.
+
+Certificates end up in `build-takserver/run/certs/files/`, which git ignores. The build problems hit on the way (Maven Central rate limits, release tagging, locale, admin UI lint, PostGIS) and their fixes are in [takserver/README.md](takserver/README.md).
+
+---
+
+## Project page
+
+`site/` is a static one-page site for the project, live at <https://tessera.gaven-robertson.workers.dev>. It's plain HTML, CSS and JS with self-hosted fonts, no framework and no build step.
+
+| Section | What it shows |
+|---|---|
+| **Check every tablet.** (hero) | Break the tablet: take a real ATAK message, leave it alone, tamper with it six ways (an empty uid, latitude 95, stale before start, two uids, a terminal escape in the remarks, a second event), or write your own, and see what `tessera validate` says |
+| **A Roman camp checked its watchword every night.** | Where the name comes from |
+| **Send it, hear it back.** | `send` and `listen` transcripts over multicast and TAK Server TLS |
+| **Sixteen reports through a real TAK Server.** | The live picture: a replayed session through the official TAK Server 5.7, on a grid map |
+| **Ten bugs a reviewer found, and the fixes.** | The [review](#review-fixes) |
+| **Two headers, one dependency.** | Code, build, CLI and test output |
+
+Every output on the page comes from the real binary. None of it is typed in by hand.
+
+**Serve it locally:**
+
+```bash
+python3 -m http.server -d site 8000
+```
+
+**Regenerate the demo output** after changing the library. This runs `build/tessera` on each tamper and writes `site/demo/data.js`. It needs `openssl` on the PATH and multicast on loopback:
+
+```bash
+python3 site/demo/capture.py
+```
+
+**Re-record the live picture.** Two simulated phones each hold one `tessera send --stream` connection and send 16 reports between them over mutual TLS, and a `tessera listen` tablet records what the server relays. The script writes `site/demo/picture.js`. With the official server running:
+
+```bash
+TAK_SERVER=localhost:8089 TAK_CERTS=build-takserver/run/certs/files python3 site/demo/capture_tak.py
+```
+
+Without `TAK_SERVER`, the script starts [taky](https://pypi.org/project/taky/), a small open-source TAK server, with a temporary PKI instead (`pip install taky "setuptools<81"`, or set `TAKY=/path/to/taky`).
+
+**Rebuild the in-browser validator.** "Write your own" runs `src/cot.cpp` in the browser, compiled to WebAssembly, so it prints the same lines `tessera validate` does. Rebuild it with [Emscripten](https://emscripten.org) (`em++` on the PATH) after changing the parser:
+
+```bash
+sh wasm/build.sh
+```
+
+It writes `site/wasm/tessera.js` and `tessera.wasm` (about 250 KB). The page loads them only when a visitor picks "Write your own".
+
+**Deploy** as a Cloudflare Worker. `build-worker.mjs` packs `site/` into one script at `build/worker/index.js`, with content types, cache headers (a year for fonts, 5 minutes for the rest) and `nosniff`:
+
+```bash
+node scripts/build-worker.mjs && npx wrangler deploy
+```
+
+Any static host works too. Serve `site/` as it is, with `.wasm` files as `application/wasm`.
+
+---
+
+## How it's tested
+
+```bash
+ctest --test-dir build --output-on-failure
+```
+
+36 Catch2 test cases, in five files:
+
+| File | Cases | Covers |
+|---|---|---|
+| [`test_time.cpp`](tests/test_time.cpp) | 4 | `Z` times with and without fractions, numeric offsets, times CoT doesn't allow, formatting and round trips |
+| [`test_parse.cpp`](tests/test_parse.cpp) | 12 | A real ATAK report, unknown elements and attributes kept, malformed XML, non-events, missing attributes, `nan`/`inf`, DOCTYPE entities not expanded, second roots, repeated attributes, forbidden control characters |
+| [`test_validate.cpp`](tests/test_validate.cpp) | 7 | A fresh report is valid, the broken fixture reports each problem, type grammar, affiliation and dimension warnings, ranges, time order, detail checks |
+| [`test_write.cpp`](tests/test_write.cpp) | 5 | Fixtures survive parse → write → parse unchanged, compact single-line output, escaping, no empty `<detail>`, no invented attributes |
+| [`test_net.cpp`](tests/test_net.cpp) | 8 | Endpoint parsing, stream framing (fed one byte at a time, `</event>` hidden in CDATA and comments, oversized and junk input), a TCP server that splits a message across reads, multicast loopback on a private group |
+
+**CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs on every push and pull request:
+- GCC with `-Werror`.
+- Clang with AddressSanitizer and UBSan, in a Debug build.
+- libFuzzer on [`tests/fuzz_parse.cpp`](tests/fuzz_parse.cpp) for 2 minutes, seeded with `tests/data/`. It checks that `parse` never crashes, and that anything it accepts survives a write and re-parse.
+
+To run the sanitizer build locally:
+
+```bash
+CXX=clang++ cmake -S . -B build-asan -DTESSERA_SANITIZE=ON -DCMAKE_BUILD_TYPE=Debug && cmake --build build-asan && ctest --test-dir build-asan
+```
+
+To run the fuzzer locally:
+
+```bash
+CXX=clang++ cmake -S . -B build-fuzz -DTESSERA_FUZZ=ON -DTESSERA_BUILD_TESTS=OFF -DTESSERA_BUILD_TOOLS=OFF && cmake --build build-fuzz --target fuzz_parse
+```
+
+```bash
+mkdir -p corpus && cp tests/data/*.xml corpus/ && build-fuzz/fuzz_parse -max_total_time=120 -max_len=4096 corpus
+```
+
+**Checked by hand:**
+- TLS against `openssl s_server` with mutual TLS: an encrypted client key, a wrong host name, a missing client certificate, a server that stays silent, and a server that hangs up mid-send.
+- A full session through the official TAK Server 5.7 (the live picture on the [project page](#project-page)).
+
+An independent review of the first version found 10 issues, [listed below](#review-fixes). Each is fixed, with a regression test where one is practical.
+
+---
+
+## Security notes
+
+- pugixml doesn't process DTDs, so `<!ENTITY>` tricks (XXE, billion laughs) do nothing. A test checks this.
+- The stream framer caps a single message at 1 MiB, so a server that never closes `</event>` can't grow memory without limit.
+- Values are escaped on write, so a callsign can't inject markup.
+- A document with a second root element, a repeated attribute, or a control character that XML 1.0 forbids is rejected. Other parsers, TAK Server included, would read such a document differently.
+- `tessera listen` replaces control characters before printing, so a message on the mesh can't send terminal escape sequences or forge extra lines.
+- Sockets are non-blocking with deadlines. Connecting and the TLS handshake time out after 10 s, and a silent or half-open server can't hang `receive`. A peer that hangs up produces an error, not a SIGPIPE crash.
+- `send` refuses to send a message that fails validation.
+- Multicast uses TTL 1, so reports don't leave the local network segment.
+
+Generated keys and certificates (`build-takserver/`, and anything else under `build*/`) are ignored by git and never committed.
+
+---
+
+## Review fixes
+
+An independent review of the first version found these. All are fixed:
+
+1. A quiet TLS 1.3 server could make `receive` block forever. The cause was session tickets read on a blocking socket.
+2. A TLS peer that hung up killed the process with SIGPIPE.
+3. `listen` printed control characters from the network straight to the terminal.
+4. Relaying dropped unmodelled attributes on `contact`, `__group`, `track` and `remarks`.
+5. `parse` accepted a second root element and repeated attributes.
+6. The stream framer split events on a `</event>` inside CDATA or a comment, and mishandled `<event/>`.
+7. CLI numbers like `nan` or `1e30` went through undefined float-to-int casts, and `send` sent messages that had failed validation.
+8. There was no connect or handshake timeout.
+9. IPv6 endpoints weren't parsed.
+10. The framer recursed once per oversized event.
+
+---
+
+## Repository layout
 
 ```
 .
-├── CLAUDE.md                       Project rules loaded into every Claude Code session
-├── CODING_STANDARDS.md             How code uses the tokens; read by /code-review
-├── README.md                       This file
-├── .gitignore                      node_modules/, screenshots/, .DS_Store
-├── .claude/
-│   ├── settings.json               Attribution off for this project
-│   └── skills/
-│       └── anti-slop-audit/
-│           └── SKILL.md            Visual reviewer skill (run in a fresh session)
-├── docs/
-│   ├── brief.md                    TEMPLATE: audience, one action, tone, the one idea, constraints
-│   ├── DESIGN.md                   TEMPLATE: tokens, type, layout, motion, Defaults and bans
-│   ├── copy.md                     TEMPLATE: voice, banned phrases, Facts table, page copy, microcopy
-│   ├── LOOK.md                     The AI tells, ranked, and what to do instead
-│   ├── prompts.md                  The 13 steps with copy-paste prompts
-│   ├── personas.md                 Critique personas: rewrite three per project
-│   ├── checklist.md                Per-client ship checklist
-│   ├── references/
-│   │   └── README.md               TEMPLATE: drop photos here, one line each on what to take
-│   └── plans/
-│       └── _template.md            Plan-before-code template
+├── include/tessera/
+│   ├── cot.hpp              Event model, parse, validate, to_xml, times
+│   └── net.hpp              Endpoints, connections, StreamFramer
+├── src/
+│   ├── cot.cpp              Parser, validator and writer (pugixml)
+│   └── net.cpp              Multicast, TCP and TLS (POSIX sockets, OpenSSL)
+├── tools/tessera_cli.cpp    The tessera command-line tool
+├── examples/                Real ATAK messages, a broken one, and position_report.cpp
+├── tests/                   Catch2 tests, test data and the libFuzzer target
+├── wasm/                    The browser build of the validator (Emscripten)
+├── site/                    The project page: HTML, CSS, JS, fonts, brand, demo data
+│   ├── demo/                Capture scripts and the recorded output they write
+│   └── wasm/                The compiled validator
+├── takserver/               Build and run the official TAK Server locally
 ├── scripts/
-│   ├── screenshot.mjs              375 / 768 / 1440 px screenshots + overflow and console checks
-│   └── slop-scan.sh                Code-level tell scanner; exit 1 for CI
-└── machine-setup/
-    ├── setup-machine.sh            One-time computer setup
-    ├── claude-settings.json        The attribution block, for adding by hand
-    ├── commit-msg                  Global hook that strips AI attribution
-    └── add-to-husky.sh             Adds the same stripping to a Husky repo
+│   ├── build-worker.mjs     Packs site/ into a Cloudflare Worker
+│   ├── screenshot.mjs       375 / 768 / 1440 px screenshots of the page
+│   └── slop-scan.sh         Checks the page's code for design defaults
+├── docs/                    Brief, design system, copy and plans for the site
+├── machine-setup/           One-time setup for the site workflow
+├── CMakeLists.txt
+├── wrangler.jsonc           Cloudflare Worker config
+└── .github/workflows/ci.yml
 ```
-
-### The docs you fill in
-
-| File | Filled in at | Contains |
-|---|---|---|
-| `docs/brief.md` | Step 0, updated in step 1 | Primary and secondary visitors · the one action (one tap on mobile) · supporting actions · tone in three words, and what it isn't · the one idea · references · constraints (content, brand assets, hosting, budget, must-keeps) · trust signals · signature feature |
-| `docs/copy.md` | Step 0 (Facts), step 8 (copy) | Voice · banned phrases · Facts table with a source for each fact · page copy · microcopy (form success and error, 404, empty states) |
-| `docs/references/` | Before step 2 | Photos or screenshots from the client's world, and what to take from each: a quality, not a layout |
-| `docs/DESIGN.md` | Step 4 | Direction and rejected directions · tokens · type · layout · color · motion · signature · Defaults and bans with Chosen on purpose |
-| `docs/plans/<feature>.md` | Step 6 | Goal · approach · files touched · risks · done-when checklist |
-| `docs/personas.md` | Step 11 | Three personas rewritten for the real audience |
-
-### The docs you read
-
-| File | When |
-|---|---|
-| `docs/LOOK.md` | Before the kickoff, the bolder pass, and every review |
-| `docs/prompts.md` | At every step |
-| `docs/checklist.md` | Throughout, and before shipping |
-| `CODING_STANDARDS.md` | While building, and during `/code-review` |
-
-### What `CODING_STANDARDS.md` covers
-
-- **Tokens:** no raw hex/rgb/oklch in components, no spacing off the scale. New tokens go into DESIGN.md first, with a reason.
-- **HTML:** semantic elements first, one `h1`, no skipped heading levels, real `alt` text, `width` and `height` on images, visible labels, `tel:` links, addresses that link to maps.
-- **CSS:** mobile first, no fixed widths that overflow at 375 px, `:focus-visible` everywhere, motion inside `prefers-reduced-motion: no-preference`, hover changes color or underline, never scale.
-- **JavaScript:** the page works without JS. Time-based elements use the owner's time zone. No dependency for something a few lines can do.
-- **Content:** copy from `copy.md`, no lorem ipsum, no stock images.
-- **Git:** small commits, one section each, no AI attribution.
-
----
-
-## Which skills do what
-
-| Skill | Source | Used at |
-|---|---|---|
-| frontend-design | Anthropic | Always on: baseline taste |
-| Impeccable (`/impeccable …`) | Paul Bakaus | Polish, typeset, audit. `document` makes a DESIGN.md from an existing site |
-| `/grill-me`, `/grill-with-docs` | Matt Pocock | Step 0 |
-| `/prototype` | Matt Pocock | Step 3 |
-| `/to-spec`, `/to-tickets` | Matt Pocock | Step 6 (bigger builds) |
-| `/code-review` | Matt Pocock | Step 9 |
-| `/pr`, `/handoff` | Matt Pocock | Step 12; long sessions |
-| `anti-slop-audit` | this kit | Step 9 |
-| `design:accessibility-review` | Claude design plugin | Step 11 |
-
-Pocock's plugin also brings `/tdd` and `/diagnosing-bugs`, which are worth using on your non-web projects. You can ignore `triage`, `wayfinder` and the rest for most website work. If you'd rather not load them at all, install with `npx skills@latest add mattpocock/skills` and pick only the skills above.
-
-Don't stack more design skills on top. Competing design systems are their own tell, and each skill costs tokens.
-
----
-
-## Keeping AI attribution out of your history
-
-There are three layers, so one failing doesn't leak:
-
-| Layer | Where | Covers |
-|---|---|---|
-| Claude settings | `~/.claude/settings.json` (global) and `.claude/settings.json` (this project) | Claude Code doesn't add the trailers or PR footer in the first place |
-| Global git hook | `core.hooksPath` → `commit-msg` | Strips them from any commit, whatever wrote the message |
-| Husky hook | `.husky/commit-msg` via `add-to-husky.sh` | Repos where Husky overrides the global hook |
-
-Check a repo before shipping:
-
-```bash
-git log --format=%B | grep -i -E "co-authored|generated with"
-```
-
-It should print nothing.
-
----
-
-## Running the scanner in CI
-
-`slop-scan.sh` exits `1` on any hit, so it can block a deploy. For GitHub Actions, add `.github/workflows/slop-scan.yml`:
-
-```yaml
-name: slop-scan
-on: [push, pull_request]
-jobs:
-  scan:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: sh scripts/slop-scan.sh src
-```
-
-On other CI, or as a deploy step, run `sh scripts/slop-scan.sh src` before the build.
-
----
-
-## Customizing the kit
-
-- **New tells.** The fingerprint moves. When you spot a new default, add it to DESIGN.md (Defaults, or Hard bans), explain it in LOOK.md, and if it shows up in code, add a `default` or `ban` line to `slop-scan.sh`:
-
-  ```sh
-  # default <label> <grep -E pattern> <grep flags> <keyword regex for Chosen on purpose>
-  default "Space Grotesk" "font-family:[[:space:]]*[\"']?Space Grotesk" "-i" 'space grotesk'
-
-  # ban <label> <grep -E pattern> <grep flags>
-  ban "Marquee" '<marquee' "-i"
-  ```
-
-- **Banned phrases.** Edit the list in `docs/copy.md` and the `Filler copy` pattern in `slop-scan.sh` together.
-- **Breakpoints.** Use the `WIDTHS` variable for one run, or change the default in `screenshot.mjs`, plus the "Definition of done" in `CLAUDE.md`, `CODING_STANDARDS.md` and the plan template.
-- **Personas.** Rewrite three per project to match the real audience in the brief.
-- **Your own version.** Improvements you make in one project belong back in your copy of this kit, so the next site starts with them.
-
-Keep `CLAUDE.md` short. Don't turn a one-off fix into a permanent rule there.
 
 ---
 
 ## Troubleshooting
 
-**`Cannot find package 'playwright'`**
-Playwright isn't installed in this project. Run `npm i -D playwright` in the project root.
+**`listen` hears nothing over multicast**
+- Check the firewall allows UDP to the port (6969 by default).
+- On a machine with several networks (VPN, Docker, Wi-Fi and Ethernet), pick one with `--iface <your IPv4 address>`.
+- Multicast uses TTL 1, so devices must be on the same network segment. Many Wi-Fi networks, especially guest and office ones, block multicast between clients.
+- To test on one machine without other devices getting in the way, use a private group for both: `--from mcast://239.255.42.7:16969` and `--to mcast://239.255.42.7:16969`.
 
-**`Executable doesn't exist` / browser download fails**
-Run `npx playwright install chromium`. If that's blocked (corporate network, unsupported OS), set `CHROME_PATH` to an installed Chrome or Chromium.
+**`this build has no TLS support (configure with OpenSSL installed)`**
+CMake didn't find OpenSSL, and warned about it during configure. Install it (`libssl-dev` on Ubuntu; on macOS, `brew install openssl` and pass `-DOPENSSL_ROOT_DIR=$(brew --prefix openssl)`), then configure again.
 
-**`slop-scan: folder 'src' not found` (exit 2)**
-Your framework keeps its code somewhere else. Pass the folder: `sh scripts/slop-scan.sh app`, or `.` for a flat static site. Watch out with `.`: scanning the repo root also scans `docs/` and `README.md`, which name the tells on purpose and will be flagged.
+**TLS errors**
 
-**A default is still flagged after I wrote a reason**
-Check three things. The line is under the `### Chosen on purpose` heading, before the next heading. It doesn't start with `<` (template placeholder lines are skipped). And it contains the keyword the check looks for (see the table under [`scripts/slop-scan.sh`](#scriptsslop-scansh)).
+| Message | Cause |
+|---|---|
+| `TLS handshake with … failed: IP address mismatch` (or a host name mismatch) | The server's certificate doesn't name the host you used. Connect by the name on the certificate, or add `--no-verify-hostname`. |
+| `TLS read failed: … certificate required` | The server wants a client certificate. Pass `--cert` and `--key`. |
+| `can't load private key 'user.key': … bad decrypt` | Wrong `--key-password` |
+| `can't connect to …: Connection refused` | Nothing is listening on that host and port |
+| `connection closed by server` | The server hung up. Check its log. TAK Server closes connections from certificates it doesn't trust. |
 
-**Screenshots show half-loaded content or missing reveal animations**
-The script waits for network idle plus 800 ms. For slower reveals, make sure content shows without JS (a coding standard anyway), or check the static state with `REDUCED_MOTION=1`.
+**Sends to TAK Server succeed, but nothing shows up**
+See [How TAK Server behaves](#how-tak-server-behaves). Use `--stream` for repeated reports, and make sure the listening client has sent something first.
 
-**Variant screenshots overwrite each other**
-The query string isn't part of the name. Pass a name: `node scripts/screenshot.mjs "<url>?variant=b" variant-b`.
+**Configure fails while fetching pugixml or Catch2**
+CMake fetches them from GitHub when they aren't installed. Without network access, install pugixml and Catch2 3 from your package manager and CMake uses those instead. To skip the tests, and Catch2 with them, pass `-DTESSERA_BUILD_TESTS=OFF`.
 
-**Attribution lines still show up in commits**
-- Start a new Claude Code session after changing settings.
-- Run `git config --global core.hooksPath` and check the folder has an executable `commit-msg`.
-- If the repo uses Husky, run `machine-setup/add-to-husky.sh`.
-- If the setup script said your existing `commit-msg` "isn't ours", merge `machine-setup/commit-msg` into it by hand.
+**`fatal error: format: No such file or directory`**
+The standard library is too old for `std::format`. Use GCC 13+, or Clang with libstdc++ 13+ or libc++ 17+.
 
-**A repo's local hooks stopped running**
-That comes from the global `core.hooksPath` (see [step 2](#2-installs-a-global-commit-msg-hook)). Either move that repo to a hook manager like Husky and run `add-to-husky.sh`, or rerun the setup with `--no-hook` and unset `core.hooksPath`.
-
-**Claude starts designing before the brief is done**
-`CLAUDE.md` tells it to stop when `brief.md` or `DESIGN.md` still has `<placeholders>`. Remind it, or start the session with step 0 from `docs/prompts.md`.
-
----
-
-## FAQ
-
-**Is this only for client work?**
-No. "Client" means whoever the site is for, including you.
-
-**Can I use Inter / a cream background / a centered hero?**
-Yes, if you write down why it's right for this brief under *Chosen on purpose*. The kit bans reflexes, not fonts.
-
-**Does it pick a framework?**
-No. The scripts only need a URL and a source folder. The good examples in `docs/LOOK.md` are plain HTML/CSS/JS or a small framework, a few `<canvas>` effects and inline SVG.
-
-**Why must reviews happen in a fresh session?**
-A session that made the choices defends them. A fresh one only sees the render and the rules.
-
-**Isn't 13 steps a lot for a small site?**
-Use the small-site path: the plan template instead of specs and tickets, and two prototype variants instead of three. The steps that remain are the ones that stop the page from looking like everyone else's.
-
-**What's the "AI made this" test?**
-Show the finished site to a real person and say "AI made this." If they believe you right away, it isn't done.
+**Windows**
+Not supported, because the networking uses POSIX sockets. WSL works.
 
 ---
 
-## Add later, only when needed
+## Not included
 
-- **Autonomous screenshot loops:** the design-loop or ui-loop plugins.
-- **Playwright MCP**, if you'd rather Claude drive the browser directly than run `screenshot.mjs`.
-- **CI:** run `sh scripts/slop-scan.sh src` before every deploy ([example](#running-the-scanner-in-ci)).
+TAK Protocol v1 (protobuf), GeoChat, shapes and routes, emergency messages, IPv6 multicast, and Windows. The code is structured so each can be added without changing the existing API.
+
+---
+
+## How this repo was made
+
+The library was planned before it was written: see [`docs/plans/cot-library.md`](docs/plans/cot-library.md), [`site.md`](docs/plans/site.md) and [`live-picture.md`](docs/plans/live-picture.md).
+
+The project page was built with a site starter kit for pages that don't look AI-generated. Its brief, design system and copy are in [`docs/brief.md`](docs/brief.md), [`docs/DESIGN.md`](docs/DESIGN.md) and [`docs/copy.md`](docs/copy.md). The kit itself (the workflow, the screenshot and design-check scripts, and machine setup) is described in [`docs/TEMPLATE.md`](docs/TEMPLATE.md). To check the page's code against the design rules:
+
+```bash
+sh scripts/slop-scan.sh site
+```
+
+---
+
+## License
+
+MIT. See [LICENSE](LICENSE).
+
+TAK Server, which `takserver/` builds from source but doesn't include, is GPLv3. The fonts in `site/fonts/` are under the SIL Open Font License (see the `OFL-*.txt` files).

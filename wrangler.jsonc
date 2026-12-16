@@ -1,0 +1,8 @@
+{
+  // Run `node scripts/build-worker.mjs` first; it packs site/ into this file.
+  "name": "tessera",
+  "main": "build/worker/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false
+}
