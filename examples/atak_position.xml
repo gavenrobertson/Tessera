@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<event version="2.0" uid="ANDROID-589520ccfcd20f01" type="a-f-G-U-C" how="h-e" time="2026-12-15T18:30:00.000Z" start="2026-12-15T18:30:00.000Z" stale="2026-12-15T18:36:00.000Z">
+  <point lat="34.7304" lon="-86.5861" hae="190.4" ce="9.9" le="9999999.0"/>
+  <detail>
+    <takv os="34" version="5.2.0.8" device="SAMSUNG SM-G998U" platform="ATAK-CIV"/>
+    <contact endpoint="192.168.1.24:4242:tcp" callsign="RAVEN-2" phone="+1-256-555-0142"/>
+    <uid Droid="RAVEN-2"/>
+    <precisionlocation altsrc="GPS" geopointsrc="GPS"/>
+    <__group role="Team Lead" name="Cyan"/>
+    <status battery="87"/>
+    <track course="271.5" speed="1.2"/>
+  </detail>
+</event>

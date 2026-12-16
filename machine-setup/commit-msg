@@ -1,5 +1,5 @@
 #!/bin/sh
-# webfoot-attribution-hook
+# tessera-attribution-hook
 # Strip AI attribution from commit messages, whatever the tool's settings say.
 sed -i.bak \
   -e '/^[Cc]o-[Aa]uthored-[Bb]y:.*[Aa]nthropic/d' \

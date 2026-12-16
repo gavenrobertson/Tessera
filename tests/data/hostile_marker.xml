@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<event version="2.0" uid="marker-7f3a" type="a-h-G-E-V" how="h-g-i-g-o" time="2026-12-15T18:31:12Z" start="2026-12-15T18:31:12Z" stale="2026-12-16T18:31:12Z">
+  <point lat="34.7411" lon="-86.6012" hae="9999999.0" ce="9999999.0" le="9999999.0"/>
+  <detail>
+    <contact callsign="Vehicle 1"/>
+    <remarks source="BAO.F.ATAK.ANDROID-589520ccfcd20f01" time="2026-12-15T18:31:12Z">Two vehicles, heading west on the access road.</remarks>
+    <link uid="ANDROID-589520ccfcd20f01" type="a-f-G-U-C" relation="p-p"/>
+  </detail>
+</event>

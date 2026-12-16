@@ -11,9 +11,10 @@ if [ ! -d .husky ]; then
 fi
 
 HOOK=.husky/commit-msg
-MARK="# webfoot-attribution-hook"
+MARK="# tessera-attribution-hook"
+OLD_MARK="# webfoot-attribution-hook"  # earlier name; still counts as installed
 
-if [ -f "$HOOK" ] && grep -q "$MARK" "$HOOK"; then
+if [ -f "$HOOK" ] && { grep -q "$MARK" "$HOOK" || grep -q "$OLD_MARK" "$HOOK"; }; then
   echo "$HOOK already strips AI attribution."
   exit 0
 fi

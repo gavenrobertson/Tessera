@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 80" role="img" aria-label="Tessera">
+  <g stroke-linejoin="miter">
+    <rect x="4" y="4" width="112" height="72" fill="#f3f6f9" stroke="#121a22" stroke-width="7"/>
+    <path d="M4 4L60 40L4 76Z" fill="#0b6aa0"/>
+    <path d="M4 4L116 76M116 4L4 76" stroke="#121a22" stroke-width="6"/>
+    <rect x="4" y="4" width="112" height="72" fill="none" stroke="#121a22" stroke-width="7"/>
+    <circle cx="98" cy="40" r="7" fill="#f3f6f9" stroke="#121a22" stroke-width="5"/>
+  </g>
+</svg>

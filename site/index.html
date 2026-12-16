@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tessera: Cursor on Target in C++20</title>
+  <meta name="description" content="A C++20 library that parses, validates and writes Cursor on Target (CoT) XML, with a CLI for the ATAK multicast mesh and TAK Server.">
+  <meta property="og:title" content="Tessera: check every tablet">
+  <meta property="og:description" content="A C++20 Cursor on Target library and CLI. Parses, validates and writes CoT; talks multicast and TAK Server.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/barlow-condensed-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script>document.documentElement.classList.add("js");</script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <a class="wordmark" href="#top" aria-label="Tessera, back to top">
+        <svg class="logo-mark" viewBox="0 0 120 80" aria-hidden="true">
+          <rect class="lm-paper" x="4" y="4" width="112" height="72"/>
+          <path class="lm-fill" d="M4 4L60 40L4 76Z"/>
+          <path class="lm-x" d="M4 4L116 76M116 4L4 76"/>
+          <rect class="lm-frame" x="4" y="4" width="112" height="72"/>
+          <circle class="lm-hole" cx="98" cy="40" r="7"/>
+        </svg>
+        <span>Tessera</span>
+      </a>
+      <nav class="site-nav" aria-label="Page">
+        <ul>
+          <li><a href="#break">Break it</a></li>
+          <li><a href="#wire">On the wire</a></li>
+          <li><a href="#picture">Picture</a></li>
+          <li><a href="#review">Review</a></li>
+          <li><a class="primary" href="https://github.com/gavenrobertson/Tessera">GitHub</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top" aria-labelledby="hero-h">
+      <div class="crosshair" aria-hidden="true">
+        <span class="ch-x"></span><span class="ch-y"></span><span class="ch-read mono"></span>
+      </div>
+      <div class="wrap row">
+        <div class="content">
+          <p class="label">[ Polybius, Histories 6.34 ]</p>
+          <h1 id="hero-h"><span class="h1-line">Check every</span> <span class="h1-line">tablet.</span></h1>
+          <p class="lede">Tessera is a C++20 library for Cursor on Target, the XML that ATAK, WinTAK and TAK Server use for every position, marker and alert. It parses, validates and writes CoT, and its CLI sends and receives it over multicast or a TAK Server.</p>
+          <div class="actions">
+            <a class="button" href="https://github.com/gavenrobertson/Tessera">Open the code on GitHub</a>
+            <a href="https://github.com/gavenrobertson/Tessera#readme">Read the README</a>
+          </div>
+        </div>
+        <ul class="rail legend" aria-label="MIL-STD-2525 affiliation frames">
+          <li><svg class="frame" viewBox="0 0 100 100" aria-hidden="true"><rect class="f-friend frame-outline" x="8" y="22" width="84" height="56"/><path class="glyph" d="M8 22L92 78M92 22L8 78"/></svg><p class="label">a-f-G · friend</p></li>
+          <li><svg class="frame" viewBox="0 0 100 100" aria-hidden="true"><polygon class="f-hostile frame-outline" points="50,6 94,50 50,94 6,50"/></svg><p class="label">a-h-G · hostile</p></li>
+          <li><svg class="frame" viewBox="0 0 100 100" aria-hidden="true"><rect class="f-neutral frame-outline" x="14" y="14" width="72" height="72"/></svg><p class="label">a-n-G · neutral</p></li>
+          <li><svg class="frame" viewBox="0 0 100 100" aria-hidden="true"><path class="f-unknown frame-outline" d="M30 30A20 20 0 0 1 70 30A20 20 0 0 1 70 70A20 20 0 0 1 30 70A20 20 0 0 1 30 30Z"/></svg><p class="label">a-u-G · unknown</p></li>
+        </ul>
+
+        <div class="wide breaker" id="break">
+          <div class="breaker-head">
+            <h2 class="label-h">[ Break the tablet ]</h2>
+            <p class="breaker-intro">A position report from an ATAK phone. Tamper with it and see what <code>tessera validate</code> says. Every output was captured from the real binary.</p>
+          </div>
+          <div class="tamper-row">
+            <div class="tampers" role="radiogroup" aria-label="Tamper with the message"></div>
+            <button class="tool pause" type="button" aria-pressed="false" hidden>Pause</button>
+          </div>
+          <p class="own-note" hidden>This one runs in your browser: the same C++ parser, compiled to WebAssembly (121&nbsp;KB&nbsp;gzipped).</p>
+          <div class="console">
+            <label class="sr-only" for="own-xml">Your message</label>
+            <textarea class="xml xml-edit" id="own-xml" maxlength="16000" spellcheck="false" autocomplete="off" autocapitalize="off" hidden></textarea>
+            <pre class="xml" aria-label="The CoT message"><code><!-- demo:xml -->&lt;?xml version="1.0" encoding="UTF-8"?&gt;
+&lt;event version="2.0"
+       uid="ANDROID-589520ccfcd20f01"
+       type="a-f-G-U-C" how="h-e"
+       time="2026-12-15T18:30:00.000Z"
+       start="2026-12-15T18:30:00.000Z"
+       stale="2026-12-15T18:36:00.000Z"&gt;
+  &lt;point lat="34.7304" lon="-86.5861" hae="190.4" ce="9.9" le="9999999.0"/&gt;
+  &lt;detail&gt;
+    &lt;contact callsign="RAVEN-2" endpoint="192.168.1.24:4242:tcp"/&gt;
+    &lt;__group name="Cyan" role="Team Lead"/&gt;
+    &lt;track course="271.5" speed="1.2"/&gt;
+  &lt;/detail&gt;
+&lt;/event&gt;<!-- /demo:xml --></code></pre>
+            <div class="verdict-panel">
+              <svg class="verdict-frame" viewBox="0 0 100 100" aria-hidden="true">
+                <polygon class="vf-shape" points="8,22 92,22 92,78 8,78"/>
+                <path class="vf-x" d="M8 22L92 78M92 22L8 78"/>
+              </svg>
+              <div class="verdict-body">
+                <p class="verdict">Accepted</p>
+                <p class="sr-only" role="status"></p>
+                <pre class="output"><span class="prompt">$ tessera validate position.xml</span>
+position.xml: ok</pre>
+              </div>
+            </div>
+          </div>
+          <ol class="no-js-list">
+<!-- demo:tampers --><li><span class="label">Leave it alone</span><pre>position.xml: ok</pre></li>
+<li><span class="label">Empty the uid</span><pre>error    uid: uid is empty
+position.xml: invalid</pre></li>
+<li><span class="label">Move it to latitude 95</span><pre>error    lat: lat 95 is outside -90..90
+position.xml: invalid</pre></li>
+<li><span class="label">Make it stale before it starts</span><pre>error    stale: stale 2026-12-15T18:24:00.000Z is not after start 2026-12-15T18:30:00.000Z
+position.xml: invalid</pre></li>
+<li><span class="label">Give it two uids</span><pre>error    xml: the document has a repeated 'uid' attribute on &lt;event&gt;
+position.xml: invalid</pre></li>
+<li><span class="label">Hide a terminal escape in the remarks</span><pre>error    xml: the document has a control character XML doesn't allow
+position.xml: invalid</pre></li>
+<li><span class="label">Add a second event after it</span><pre>error    xml: the document has more than one root element
+position.xml: invalid</pre></li><!-- /demo:tampers -->
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <section class="story" aria-labelledby="tablet-h">
+      <div class="wrap row">
+        <div class="content">
+          <h2 id="tablet-h">A Roman camp checked its watchword every night.</h2>
+          <p>Each evening the tribune wrote the watchword on a wooden tablet, a <em>tessera</em>, and it went from unit to unit around the camp. Every tablet had to come back to him before dark. If one didn't, the marks on the others showed which unit had failed.</p>
+          <p>Tessera does the same for CoT. A message off the mesh or out of a TAK Server is a stranger until it has been parsed and checked, and every problem comes back with the field it's about.</p>
+        </div>
+        <ol class="rail tablets" aria-label="Seven tablets, all returned">
+          <li><span class="tab-mark"></span><span class="label">1st cohort</span></li>
+          <li><span class="tab-mark"></span><span class="label">2nd cohort</span></li>
+          <li><span class="tab-mark"></span><span class="label">3rd cohort</span></li>
+          <li><span class="tab-mark"></span><span class="label">4th cohort</span></li>
+          <li><span class="tab-mark"></span><span class="label">5th cohort</span></li>
+          <li><span class="tab-mark"></span><span class="label">6th cohort</span></li>
+          <li><span class="tab-mark"></span><span class="label">7th cohort</span></li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="wire" aria-labelledby="wire-h">
+      <div class="wrap row">
+        <div class="content">
+          <h2 id="wire-h">Send it, hear it back.</h2>
+          <p><code>tessera send</code> and <code>tessera listen</code> use the ATAK multicast mesh by default. Point them at <code>tcp://</code> or <code>tls://</code> to talk to a TAK Server.</p>
+        </div>
+        <div class="wide wire">
+          <div class="tabbar">
+            <div class="tabs" role="tablist" aria-label="Transport">
+              <button role="tab" id="tab-mcast" aria-controls="panel-mcast" aria-selected="true">Multicast mesh</button>
+              <button role="tab" id="tab-tls" aria-controls="panel-tls" aria-selected="false" tabindex="-1">TAK Server over TLS</button>
+            </div>
+            <button class="tool replay" type="button">Replay</button>
+          </div>
+          <div class="wire-panel" role="tabpanel" id="panel-mcast" aria-labelledby="tab-mcast">
+            <div class="term-pair">
+              <figure class="term">
+                <figcaption class="label">sender · 239.2.3.1:6969</figcaption>
+                <pre class="term-body" data-term="send"><!-- demo:send -->$ tessera send --lat 34.7304 --lon -86.5861 --callsign RAVEN-2 --remarks "on the ridge"
+sent 386 bytes to mcast://239.2.3.1:6969
+$ tessera send --lat 34.7311 --lon -86.5874 --callsign RAVEN-2 --remarks "moving west"
+sent 385 bytes to mcast://239.2.3.1:6969
+$ tessera send --file hostile_marker.xml
+sent 566 bytes to mcast://239.2.3.1:6969<!-- /demo:send --></pre>
+              </figure>
+              <div class="link" aria-hidden="true"><span class="link-line"></span><span class="packet"></span></div>
+              <figure class="term">
+                <figcaption class="label">listener</figcaption>
+                <pre class="term-body" data-term="listen"><!-- demo:listen -->$ tessera listen --count 3
+listening on mcast://239.2.3.1:6969 (Ctrl+C to stop)
+20:06:13Z  a-f-G-U-C  RAVEN-2  34.73040,-86.58610  tessera-576adcbf  "on the ridge"
+20:06:13Z  a-f-G-U-C  RAVEN-2  34.73110,-86.58740  tessera-228fad6b  "moving west"
+18:31:12Z  a-h-G-E-V  Vehicle 1  34.74110,-86.60120  marker-7f3a  "Two vehicles, heading west on the access road."<!-- /demo:listen --></pre>
+              </figure>
+            </div>
+          </div>
+          <div class="wire-panel" role="tabpanel" id="panel-tls" aria-labelledby="tab-tls" hidden>
+            <figure class="term term-solo">
+              <figcaption class="label">client · mutual TLS · openssl s_server standing in for TAK Server</figcaption>
+              <pre class="term-body" data-term="tls"><!-- demo:tls -->$ tessera listen --from tls://localhost:18089 --cert user.pem --key user.key --key-password atakatak --ca ca.pem --count 1
+listening on tls://localhost:18089 (Ctrl+C to stop)
+18:31:12Z  a-h-G-E-V  Vehicle 1  34.74110,-86.60120  marker-7f3a  "Two vehicles, heading west on the access road."
+$ tessera listen --from tls://localhost:18089 --ca ca.pem
+listening on tls://localhost:18089 (Ctrl+C to stop)
+tessera: TLS read failed: error:0A00045C:SSL routines::tlsv13 alert certificate required<!-- /demo:tls --></pre>
+            </figure>
+          </div>
+          <p class="caption">Captured on Linux with the real binary by <code>site/demo/capture.py</code>.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="picture" aria-labelledby="picture-h">
+      <div class="wrap row">
+        <div class="content">
+          <p class="label-h">[ Live picture ]</p>
+          <h2 id="picture-h">Sixteen reports through a real TAK Server.</h2>
+          <p>Two phones and a tablet connected over mutual TLS to TAK Server 5.7, the official server from the TAK Product Center, built from its public source. RAVEN-2 and RAVEN-3 report their positions as they walk. RAVEN-3 marks a civilian truck. RAVEN-2 reports movement in a treeline, then reports it again as hostile. The tablet runs <code>tessera listen</code>, which checks every message the server relays.</p>
+        </div>
+        <div class="wide picture">
+          <div class="pic-bar">
+            <p class="label pic-count">Tablet · <span class="pic-n">16</span> of 16 relayed</p>
+            <div class="pic-tools">
+              <button class="tool pic-pause" type="button" aria-pressed="false" hidden>Pause</button>
+              <button class="tool pic-replay" type="button" hidden>Replay</button>
+            </div>
+          </div>
+          <div class="pic-grid">
+            <div class="map" role="group" aria-label="Map of what the tablet received" style="--cell: 10.652%">
+              <!-- demo:picture-map --><svg class="trails" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline class="trail t-friend" points="14.13,82.02 24.66,73.01 37.13,65.42 46.88,55.46 55.85,45.49 67.15,36.95 76.9,29.84"/><polyline class="trail t-friend alt" points="12.96,83.92 23.49,74.91 35.96,67.32 45.71,57.35 54.68,47.39 65.98,38.85"/></svg><span class="unit flip" style="left:76.9%;top:29.84%"><svg class="frame" viewBox="0 0 100 100" aria-hidden="true"><rect class="f-friend" x="8" y="22" width="84" height="56"/><path class="glyph" d="M8 22L92 78M92 22L8 78"/></svg><span class="unit-label">RAVEN-2</span></span><span class="unit" style="left:65.98%;top:38.85%"><svg class="frame" viewBox="0 0 100 100" aria-hidden="true"><rect class="f-friend" x="8" y="22" width="84" height="56"/><path class="glyph" d="M8 22L92 78M92 22L8 78"/></svg><span class="unit-label">RAVEN-3</span></span><span class="unit" style="left:12.96%;top:63.05%"><svg class="frame" viewBox="0 0 100 100" aria-hidden="true"><rect class="f-neutral" x="14" y="14" width="72" height="72"/></svg><span class="unit-label">TRUCK-7</span></span><span class="unit flip" style="left:87.04%;top:16.08%"><svg class="frame" viewBox="0 0 100 100" aria-hidden="true"><polygon class="f-hostile" points="50,6 94,50 50,94 6,50"/></svg><span class="unit-label">TGT-01</span></span><!-- /demo:picture-map -->
+              <p class="map-scale label" aria-hidden="true"><span class="map-scale-bar"></span>250 m</p>
+            </div>
+            <div class="pic-side">
+              <div class="relay" aria-hidden="true">
+                <div class="node node-phones"><span class="node-name" data-node="RAVEN-2">RAVEN-2</span><span class="node-name" data-node="RAVEN-3">RAVEN-3</span></div>
+                <span class="relay-line"></span>
+                <div class="node node-server"><span class="node-name">TAK Server 5.7</span><span class="node-sub">TLS :8089</span></div>
+                <span class="relay-line"></span>
+                <div class="node node-tablet"><span class="node-name">TABLET</span></div>
+              </div>
+              <figure class="term pic-log">
+                <figcaption class="label">tessera listen</figcaption>
+                <pre class="term-body" tabindex="0" aria-label="What the tablet's tessera listen printed"><!-- demo:picture-log -->$ tessera listen --from tls://localhost:8089 --cert TABLET.pem --key TABLET.key --key-password atakatak --ca ca.pem
+listening on tls://localhost:8089 (Ctrl+C to stop)
+22:26:18Z  a-f-G-U-C  RAVEN-2  34.72620,-86.59580  ANDROID-RAVEN-2
+22:26:19Z  a-f-G-U-C  RAVEN-2  34.72810,-86.59310  ANDROID-RAVEN-2
+22:26:19Z  a-f-G-U-C  RAVEN-3  34.72580,-86.59610  ANDROID-RAVEN-3
+22:26:20Z  a-n-G  TRUCK-7  34.73020,-86.59610  MARKER-TRUCK-7  "white pickup, two occupants"
+22:26:21Z  a-f-G-U-C  RAVEN-2  34.72970,-86.58990  ANDROID-RAVEN-2
+22:26:21Z  a-f-G-U-C  RAVEN-3  34.72770,-86.59340  ANDROID-RAVEN-3
+22:26:22Z  a-f-G-U-C  RAVEN-2  34.73180,-86.58740  ANDROID-RAVEN-2
+22:26:22Z  a-f-G-U-C  RAVEN-3  34.72930,-86.59020  ANDROID-RAVEN-3
+22:26:22Z  a-u-G  TGT-01  34.73980,-86.57790  MARKER-TGT-01  "movement in the treeline"
+22:26:23Z  a-f-G-U-C  RAVEN-2  34.73390,-86.58510  ANDROID-RAVEN-2
+22:26:24Z  a-f-G-U-C  RAVEN-3  34.73140,-86.58770  ANDROID-RAVEN-3
+22:26:25Z  a-f-G-U-C  RAVEN-2  34.73570,-86.58220  ANDROID-RAVEN-2
+22:26:25Z  a-f-G-U-C  RAVEN-3  34.73350,-86.58540  ANDROID-RAVEN-3
+22:26:25Z  a-h-G  TGT-01  34.74010,-86.57710  MARKER-TGT-01  "confirmed hostile, two vehicles"
+22:26:26Z  a-f-G-U-C  RAVEN-2  34.73720,-86.57970  ANDROID-RAVEN-2
+22:26:27Z  a-f-G-U-C  RAVEN-3  34.73530,-86.58250  ANDROID-RAVEN-3<!-- /demo:picture-log --></pre>
+              </figure>
+            </div>
+          </div>
+          <figure class="term pic-msg" hidden>
+            <figcaption class="label pic-msg-title"></figcaption>
+            <p class="pic-msg-detail"></p>
+            <pre class="term-body"><code></code></pre>
+          </figure>
+          <p class="caption">Recorded on Linux by <code>site/demo/capture_tak.py</code>: TAK Server 5.7-RELEASE-14, three client certificates made by its own scripts, 16 messages, none rejected. The server stamps a <code>_flow-tags_</code> element into every report it relays, and each phone stays connected, as ATAK does.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="review" aria-labelledby="review-h">
+      <div class="wrap row">
+        <div class="content">
+          <h2 id="review-h">Ten bugs a reviewer found, and the fixes.</h2>
+          <p>After the first version passed its own tests, a separate reviewer read the code looking for ways to break it. They confirmed 10 problems. All 10 are fixed, and the regression tests run in CI.</p>
+        </div>
+        <div class="rail counter" aria-hidden="true">
+          <span class="count-num">10</span><span class="label">of 10 fixed</span>
+        </div>
+        <ol class="wide review">
+          <li><svg class="rv-frame" viewBox="0 0 100 100" aria-hidden="true"><polygon points="8,22 92,22 92,78 8,78"/></svg><p>A quiet TLS 1.3 server could hang <code>receive</code> forever.</p><p class="fix">Non-blocking sockets with deadlines.</p></li>
+          <li><svg class="rv-frame" viewBox="0 0 100 100" aria-hidden="true"><polygon points="8,22 92,22 92,78 8,78"/></svg><p>A TLS peer that hung up killed the process with SIGPIPE.</p><p class="fix">Signal blocked around OpenSSL writes.</p></li>
+          <li><svg class="rv-frame" viewBox="0 0 100 100" aria-hidden="true"><polygon points="8,22 92,22 92,78 8,78"/></svg><p><code>listen</code> printed escape sequences from the network to the terminal.</p><p class="fix">Control characters rejected at parse time and replaced on print.</p></li>
+          <li><svg class="rv-frame" viewBox="0 0 100 100" aria-hidden="true"><polygon points="8,22 92,22 92,78 8,78"/></svg><p>Relaying dropped unknown attributes on contact, group, track and remarks.</p><p class="fix">Kept and written back.</p></li>
+          <li><svg class="rv-frame" viewBox="0 0 100 100" aria-hidden="true"><polygon points="8,22 92,22 92,78 8,78"/></svg><p>A second root element or a repeated attribute was accepted.</p><p class="fix">Both rejected.</p></li>
+          <li><svg class="rv-frame" viewBox="0 0 100 100" aria-hidden="true"><polygon points="8,22 92,22 92,78 8,78"/></svg><p>A <code>&lt;/event&gt;</code> inside CDATA split a TCP stream.</p><p class="fix">The framer skips CDATA and comments.</p></li>
+          <li><svg class="rv-frame" viewBox="0 0 100 100" aria-hidden="true"><polygon points="8,22 92,22 92,78 8,78"/></svg><p><code>--count nan</code> went through an undefined cast.</p><p class="fix">Whole numbers, range-checked.</p></li>
+          <li><svg class="rv-frame" viewBox="0 0 100 100" aria-hidden="true"><polygon points="8,22 92,22 92,78 8,78"/></svg><p>No connect or handshake timeout.</p><p class="fix">10 s each.</p></li>
+          <li><svg class="rv-frame" viewBox="0 0 100 100" aria-hidden="true"><polygon points="8,22 92,22 92,78 8,78"/></svg><p>IPv6 endpoints didn't parse.</p><p class="fix"><code>[::1]:8089</code> works.</p></li>
+          <li><svg class="rv-frame" viewBox="0 0 100 100" aria-hidden="true"><polygon points="8,22 92,22 92,78 8,78"/></svg><p>The framer recursed once per oversized event.</p><p class="fix">It loops.</p></li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="use" aria-labelledby="use-h">
+      <div class="wrap row">
+        <div class="content">
+          <h2 id="use-h">Two headers, one dependency.</h2>
+          <p><code>cot.hpp</code> for the model, <code>net.hpp</code> for the wire. pugixml is fetched if it isn't installed, and TLS turns on when OpenSSL is found.</p>
+        </div>
+        <div class="wide code">
+          <div class="tabbar">
+            <div class="tabs" role="tablist" aria-label="Example">
+              <button role="tab" id="tab-cpp" aria-controls="code-cpp" aria-selected="true">C++</button>
+              <button role="tab" id="tab-build" aria-controls="code-build" aria-selected="false" tabindex="-1">Build</button>
+              <button role="tab" id="tab-cli" aria-controls="code-cli" aria-selected="false" tabindex="-1">CLI</button>
+              <button role="tab" id="tab-tests" aria-controls="code-tests" aria-selected="false" tabindex="-1">Tests</button>
+            </div>
+            <button class="tool copy" type="button">Copy</button>
+          </div>
+<pre class="code-body" role="tabpanel" id="code-cpp" aria-labelledby="tab-cpp"><code>#include &lt;tessera/cot.hpp&gt;
+using namespace tessera;
+
+auto report = cot::make_position_report("ANDROID-0001", "RAVEN-2", 34.7304, -86.5861);
+report.detail.remarks = "on the ridge";
+std::string xml = cot::to_xml(report);
+
+auto parsed = cot::parse(xml);
+if (!parsed.ok()) {
+    for (auto&amp; issue : parsed.issues)
+        std::cerr &lt;&lt; issue.field &lt;&lt; ": " &lt;&lt; issue.message &lt;&lt; '\n';
+}</code></pre>
+<pre class="code-body" role="tabpanel" id="code-build" aria-labelledby="tab-build" hidden><code>git clone https://github.com/gavenrobertson/Tessera.git
+cd Tessera
+cmake -S . -B build
+cmake --build build
+ctest --test-dir build --output-on-failure</code></pre>
+<pre class="code-body" role="tabpanel" id="code-cli" aria-labelledby="tab-cli" hidden><code>tessera send --lat 34.7304 --lon -86.5861 --callsign RAVEN-2 --count 10
+tessera listen
+tessera listen --from tls://tak.example.org --cert user.pem --key user.key --ca ca.pem
+tessera validate message.xml</code></pre>
+<pre class="code-body" role="tabpanel" id="code-tests" aria-labelledby="tab-tests" hidden><code><!-- demo:ctest -->$ ctest --test-dir build
+1/36 Test  #1: parses Z times with and without fractions .....................   Passed    0.01 sec
+2/36 Test  #2: applies numeric UTC offsets ...................................   Passed    0.00 sec
+3/36 Test  #3: rejects times CoT doesn't allow ...............................   Passed    0.00 sec
+4/36 Test  #4: formats with milliseconds and round-trips .....................   Passed    0.00 sec
+5/36 Test  #5: reads a real ATAK position report .............................   Passed    0.00 sec
+6/36 Test  #6: keeps remarks and unknown elements ............................   Passed    0.00 sec
+...
+35/36 Test #35: multicast loopback: send then receive .........................   Passed    0.00 sec
+36/36 Test #36: tcp: receives events a server streams .........................   Passed    0.02 sec
+
+100% tests passed, 0 tests failed out of 36
+Total Test time (real) =   0.36 sec<!-- /demo:ctest --></code></pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap row">
+      <div class="content">
+        <img class="footer-logo" src="brand/logo.svg" alt="Tessera" width="180" height="40">
+        <p>Not included yet: TAK Protocol v1 (protobuf), GeoChat, shapes, routes, emergency messages, IPv6 multicast and Windows.</p>
+        <p>MIT licensed. A portfolio project, not affiliated with the TAK Product Center. <a href="https://github.com/gavenrobertson/Tessera">github.com/gavenrobertson/Tessera</a></p>
+      </div>
+    </div>
+  </footer>
+
+  <script src="demo/data.js"></script>
+  <script src="demo/picture.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
