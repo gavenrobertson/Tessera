@@ -80,7 +80,7 @@ if [ "$INSTALL_HOOK" -eq 1 ]; then
   HOOKS_DIR="${existing:-$HOME/.githooks}"
   HOOKS_DIR="${HOOKS_DIR/#\~/$HOME}"
   mkdir -p "$HOOKS_DIR"
-  if [ -f "$HOOKS_DIR/commit-msg" ] && ! grep -q 'webfoot-attribution-hook' "$HOOKS_DIR/commit-msg"; then
+  if [ -f "$HOOKS_DIR/commit-msg" ] && ! grep -qE '(tessera|webfoot)-attribution-hook' "$HOOKS_DIR/commit-msg"; then
     echo "   $HOOKS_DIR/commit-msg already exists and isn't ours. Not overwriting."
     echo "   Merge machine-setup/commit-msg into it by hand."
   else
