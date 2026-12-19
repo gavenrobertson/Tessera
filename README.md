@@ -566,7 +566,7 @@ Certificates end up in `build-takserver/run/certs/files/`, which git ignores. Th
 | **Check every tablet.** (hero) | Break the tablet: take a real ATAK message, leave it alone, tamper with it six ways (an empty uid, latitude 95, stale before start, two uids, a terminal escape in the remarks, a second event), or write your own, and see what `tessera validate` says |
 | **A Roman camp checked its watchword every night.** | Where the name comes from |
 | **Send it, hear it back.** | `send` and `listen` transcripts over multicast and TAK Server TLS |
-| **Sixteen reports through a real TAK Server.** | The live picture: a replayed session through the official TAK Server 5.7, on a grid map, with screenshots of the server's own admin console under it |
+| **Sixteen reports through a real TAK Server.** | The live picture: a replayed session through the official TAK Server 5.7, on a grid map, then screenshots of TAK Server's own admin console (Client Dashboard and version card) from a live run |
 | **Ten bugs a reviewer found, and the fixes.** | The [review](#review-fixes) |
 | **Two headers, one dependency.** | Code, build, CLI and test output |
 
@@ -591,8 +591,6 @@ TAK_SERVER=localhost:8089 TAK_CERTS=build-takserver/run/certs/files python3 site
 ```
 
 Without `TAK_SERVER`, the script starts [taky](https://pypi.org/project/taky/), a small open-source TAK server, with a temporary PKI instead (`pip install taky "setuptools<81"`, or set `TAKY=/path/to/taky`).
-
-Under the live picture, two screenshots of TAK Server's own admin console (Client Dashboard and Metrics Dashboard) show a live run from the server's side. They're in `site/img/`, at 1x and 2x.
 
 **Rebuild the in-browser validator.** "Write your own" runs `src/cot.cpp` in the browser, compiled to WebAssembly, so it prints the same lines `tessera validate` does. Rebuild it with [Emscripten](https://emscripten.org) (`em++` on the PATH) after changing the parser:
 
