@@ -13,3 +13,7 @@ target_compile_definitions(tessera_tests PRIVATE TESSERA_TEST_DATA="${CMAKE_CURR
 
 include(Catch)
 catch_discover_tests(tessera_tests)
+
+if(TESSERA_BUILD_TOOLS AND UNIX)
+  add_test(NAME cli COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/cli_test.sh $<TARGET_FILE:tessera_cli> ${PROJECT_SOURCE_DIR}/examples)
+endif()
