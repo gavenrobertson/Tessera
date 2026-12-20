@@ -35,7 +35,7 @@ Polybius (*Histories* 6.34) describes how a Roman camp passed the night's watchw
 - **Must keep:** links to the repo and README.
 
 ## Trust signals we can actually use
-- 36 test cases, 179 assertions; ASan/UBSan and a libFuzzer run in CI; GCC with `-Werror`.
+- 53 test cases with 284 assertions, plus a CLI script; ASan/UBSan and a libFuzzer run in CI; GCC with `-Werror`.
 - An independent review found 10 bugs; all fixed, each with a regression test where practical.
 - Real captured output from the CLI and validator (no mock-ups).
 - Tested against `openssl s_server` with mutual TLS.

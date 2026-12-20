@@ -636,15 +636,16 @@ Any static host works too. Serve `site/` as it is, with `.wasm` files as `applic
 ctest --test-dir build --output-on-failure
 ```
 
-48 Catch2 test cases, in five files:
+54 tests: 53 Catch2 test cases with 284 assertions, in five files, plus a command-line script:
 
 | File | Cases | Covers |
 |---|---|---|
 | [`test_time.cpp`](tests/test_time.cpp) | 5 | `Z` times with and without fractions, numeric offsets, times CoT doesn't allow, offsets that leave years 0000..9999, formatting and round trips |
 | [`test_parse.cpp`](tests/test_parse.cpp) | 15 | A real ATAK report, unknown elements and attributes kept (including `event` and `point` attributes and a second `<detail>`), a warning for dropped nested markup, malformed XML, non-events, missing attributes, `nan`/`inf`/`+-5`, DOCTYPE entities not expanded, second roots, repeated attributes, forbidden control characters |
-| [`test_validate.cpp`](tests/test_validate.cpp) | 11 | A fresh report is valid, the broken fixture reports each problem, type grammar, affiliation and dimension warnings, ranges, time order, detail checks, absent callsign and course, forbidden control characters, out-of-range times, malformed extra fragments |
+| [`test_validate.cpp`](tests/test_validate.cpp) | 12 | A fresh report is valid, the broken fixture reports each problem, type grammar, affiliation and dimension warnings, ranges, time order, detail checks, absent callsign and course, forbidden control characters, out-of-range times, malformed extra fragments (including stray text), extra attributes that couldn't be written |
 | [`test_write.cpp`](tests/test_write.cpp) | 9 | Fixtures survive parse → write → parse unchanged, compact single-line output, escaping, no empty `<detail>`, no invented attributes on `__group`, `track` or `contact`, malformed extra fragments left out whole, unwritable times and control characters caught before writing |
-| [`test_net.cpp`](tests/test_net.cpp) | 8 | Endpoint parsing, stream framing (fed one byte at a time, `</event>` hidden in CDATA and comments, oversized and junk input), a TCP server that splits a message across reads, multicast loopback on a private group |
+| [`test_net.cpp`](tests/test_net.cpp) | 12 | Endpoint parsing, stream framing (fed one byte at a time, `</event>` hidden in CDATA and comments, oversized and junk input, `<event` inside comments and CDATA, a dropped event that never closes), a TCP server that splits a message across reads, multicast loopback on a private group |
+| [`cli_test.sh`](tests/cli_test.sh) | 1 | Unknown and incomplete options are usage errors, and `send` and `listen` exit promptly on Ctrl+C and SIGTERM |
 
 **CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs on every push and pull request:
 - GCC with `-Werror`.

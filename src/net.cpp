@@ -677,7 +677,8 @@ bool StreamFramer::skip_dropped() {
     while (true) {
         // A stream that never closes the dropped part would otherwise be
         // ignored forever: past this, give up and look for the next event.
-        if (drop_skipped_ > 8 * max_) return true;
+        // Saturating, so a caller passing a huge max_message can't wrap the limit.
+        if (drop_skipped_ / 8 >= max_) return true;
         if (!drop_close_.empty()) {
             const auto e = buf_.find(drop_close_);
             if (e == npos) {

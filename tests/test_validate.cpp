@@ -102,7 +102,7 @@ TEST_CASE("times outside years 0000..9999 are errors") {
 
 TEST_CASE("malformed extra fragments are errors") {
     for (const auto* raw : {"<a><b>", R"(<link uid="x"/><oops)", R"(<__group name="Red" role="HQ"/></detail><x>)",
-                            "text", R"(<a x="1" x="2"/>)"}) {
+                            "text", R"(<a x="1" x="2"/>)", "text<a/>", "<a/>tail"}) {
         INFO(raw);
         auto e = good();
         e.detail.extra = {raw};
@@ -113,5 +113,21 @@ TEST_CASE("malformed extra fragments are errors") {
     }
     auto e = good();
     e.detail.extra = {R"(<takv os="34"/>)", R"(<a/><b/>)"};
+    CHECK(validate(e).empty());
+}
+
+TEST_CASE("extra attributes that can't be written are errors") {
+    auto e = good();
+    e.other = {{"uid", "dup"}};
+    CHECK(has_issue(validate(e), "uid", Severity::error));
+    e = good();
+    e.point.other = {{"a b", "1"}};
+    CHECK(has_issue(validate(e), "other", Severity::error));
+    e = good();
+    e.other = {{"access", "x"}, {"access", "y"}};
+    CHECK(has_issue(validate(e), "access", Severity::error));
+    e = good();
+    e.other = {{"access", "Undefined"}, {"qos", "1-r-c"}};
+    e.point.other = {{"ex:tra", "1"}};
     CHECK(validate(e).empty());
 }

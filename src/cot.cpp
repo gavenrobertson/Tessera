@@ -3,6 +3,7 @@
 #include <pugixml.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <array>
 #include <charconv>
 #include <cmath>
@@ -291,13 +292,25 @@ std::optional<std::string> document_problem(const pugi::xml_document& doc) {
 // Checks a raw fragment from Detail::extra or Event::extra: well-formed,
 // only elements at the top level, and no problem parse() would reject.
 std::optional<std::string> fragment_problem(const std::string& raw, pugi::xml_document& scratch) {
-    const auto loaded = scratch.load_buffer(raw.data(), raw.size(), pugi::parse_default, pugi::encoding_utf8);
+    // parse_fragment keeps top-level text, so it can be reported rather than dropped.
+    const auto loaded = scratch.load_buffer(raw.data(), raw.size(), pugi::parse_default | pugi::parse_fragment,
+                                            pugi::encoding_utf8);
     if (!loaded) return std::format("is not well-formed XML ({})", loaded.description());
     for (const auto n : scratch.children()) {
         if (n.type() != pugi::node_element) return std::string("has content outside an element");
         if (auto problem = element_problem(n)) return "has " + *problem;
     }
     return std::nullopt;
+}
+
+// A conservative XML 1.0 Name check: ASCII name characters, plus any byte
+// of a multi-byte UTF-8 sequence (which covers the non-ASCII name ranges).
+bool is_xml_name(std::string_view n) {
+    if (n.empty()) return false;
+    const auto start = [](unsigned char c) { return std::isalpha(c) || c == '_' || c == ':' || c >= 0x80; };
+    const auto rest = [&](unsigned char c) { return start(c) || std::isdigit(c) || c == '-' || c == '.'; };
+    if (!start(static_cast<unsigned char>(n.front()))) return false;
+    return std::all_of(n.begin() + 1, n.end(), [&](char c) { return rest(static_cast<unsigned char>(c)); });
 }
 
 // The years format_time can write as four digits.
@@ -517,27 +530,40 @@ std::vector<Issue> validate(const Event& e) {
             r.error(std::string(field), std::format("{} has a control character XML doesn't allow", field));
         }
     };
-    const auto others = [&](const std::vector<Attribute>& attrs) {
-        for (const auto& a : attrs) text(a.name, a.value);
+    // Extra attributes must be writable: a valid XML name, not repeated, and
+    // not one the element already writes itself.
+    const auto others = [&](std::string_view element, const std::vector<Attribute>& attrs,
+                            std::initializer_list<std::string_view> modelled) {
+        for (std::size_t i = 0; i < attrs.size(); ++i) {
+            const auto& a = attrs[i];
+            const bool repeated = std::any_of(attrs.begin(), attrs.begin() + static_cast<std::ptrdiff_t>(i),
+                                              [&](const Attribute& b) { return b.name == a.name; });
+            if (!is_xml_name(a.name)) {
+                r.error("other", std::format("<{}> has an extra attribute whose name isn't a valid XML name", element));
+            } else if (repeated || std::find(modelled.begin(), modelled.end(), a.name) != modelled.end()) {
+                r.error(a.name, std::format("<{}> would have the attribute '{}' twice", element, a.name));
+            }
+            text(a.name, a.value);
+        }
     };
     text("version", e.version);
     text("uid", e.uid);
-    others(e.other);
-    others(e.point.other);
+    others("event", e.other, {"version", "uid", "type", "how", "time", "start", "stale"});
+    others("point", e.point.other, {"lat", "lon", "hae", "ce", "le"});
     if (const auto& c = e.detail.contact) {
         if (c->callsign) text("callsign", *c->callsign);
         if (c->endpoint) text("endpoint", *c->endpoint);
-        others(c->other);
+        others("contact", c->other, {"callsign", "endpoint"});
     }
     if (const auto& g = e.detail.group) {
         text("group", g->name);
         text("group", g->role);
-        others(g->other);
+        others("__group", g->other, {"name", "role"});
     }
-    if (const auto& t = e.detail.track) others(t->other);
+    if (const auto& t = e.detail.track) others("track", t->other, {"course", "speed"});
     if (const auto& rem = e.detail.remarks) {
         text("remarks", rem->text);
-        others(rem->other);
+        others("remarks", rem->other, {});
     }
 
     // Raw fragments must be well-formed, or to_xml leaves them out.

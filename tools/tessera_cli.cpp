@@ -262,7 +262,10 @@ tessera::net::Options net_options(const Args& a) {
     } else if (pw_file) {
         std::ifstream in(*pw_file, std::ios::binary);
         if (!in) throw std::runtime_error("can't open " + *pw_file);
-        std::getline(in, o.tls.key_password);
+        // A directory opens fine on Linux but can't be read; say so rather than use an empty password.
+        if (!std::getline(in, o.tls.key_password) && in.bad()) {
+            throw std::runtime_error("can't read " + *pw_file);
+        }
         if (o.tls.key_password.ends_with('\r')) o.tls.key_password.pop_back();
     } else if (const char* env = std::getenv("TESSERA_KEY_PASSWORD")) {
         o.tls.key_password = env;

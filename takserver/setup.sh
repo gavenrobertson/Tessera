@@ -45,6 +45,10 @@ sudo -u postgres psql -q -d cot -c "CREATE EXTENSION IF NOT EXISTS postgis; CREA
 RUN="$WORK/run"
 mkdir -p "$RUN"
 (umask 077 && sed "s/TESSERA_DB_PASSWORD/$DB_PASSWORD/" "$HERE/CoreConfig.xml" > "$RUN/CoreConfig.xml")
+# umask only applies to a new file; an older run may have left these readable by everyone.
+# TAK Server copies the config to CoreConfig.xml.backup, which holds the password too.
+chmod 600 "$RUN/CoreConfig.xml"
+[ ! -f "$RUN/CoreConfig.xml.backup" ] || chmod 600 "$RUN/CoreConfig.xml.backup"
 # Every file the steps below make. If any is missing (say a run stopped partway), all of
 # them are made again from a new CA, in a temporary folder that replaces certs/ only when
 # every step has worked.
@@ -59,10 +63,14 @@ if ! certs_complete; then
   (cd "$RUN/certs.new" && export STATE=AL CITY=Huntsville ORGANIZATIONAL_UNIT=Demo \
     && ./makeRootCa.sh --ca-name "Tessera Demo Root CA" \
     && ./makeCert.sh server localhost \
-    && for c in RAVEN-2 RAVEN-3 TABLET admin; do ./makeCert.sh client "$c"; done)
+    && for c in RAVEN-2 RAVEN-3 TABLET admin; do ./makeCert.sh client "$c" || exit 1; done) \
+    || { echo "setup.sh: a certificate script failed; certs/ is unchanged" >&2; exit 1; }
+  for f in $CERT_FILES; do
+    [ -f "$RUN/certs.new/files/$f" ] \
+      || { echo "setup.sh: certificate scripts did not make $f; certs/ is unchanged" >&2; exit 1; }
+  done
   rm -rf "$RUN/certs"
   mv "$RUN/certs.new" "$RUN/certs"
-  certs_complete || { echo "setup.sh: certificate scripts did not make every expected file" >&2; exit 1; }
 fi
 (cd "$RUN" && java -jar "$(ls "$WORK"/src/src/takserver-schemamanager/build/libs/schemamanager-*-uber.jar | head -1)" upgrade)
 echo "Ready. Start it with: takserver/start.sh $WORK"
