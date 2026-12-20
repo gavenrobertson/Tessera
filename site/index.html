@@ -175,7 +175,7 @@ listening on mcast://239.2.3.1:6969 (Ctrl+C to stop)
               </figure>
             </div>
           </div>
-          <div class="wire-panel" role="tabpanel" id="panel-tls" aria-labelledby="tab-tls" hidden>
+          <div class="wire-panel" role="tabpanel" id="panel-tls" aria-labelledby="tab-tls">
             <figure class="term term-solo">
               <figcaption class="label">client · mutual TLS · openssl s_server standing in for TAK Server</figcaption>
               <pre class="term-body" data-term="tls"><!-- demo:tls -->$ tessera listen --from tls://localhost:18089 --cert user.pem --key user.key --key-password atakatak --ca ca.pem --count 1
@@ -308,7 +308,7 @@ listening on tls://localhost:8089 (Ctrl+C to stop)
             </div>
             <button class="tool copy" type="button">Copy</button>
           </div>
-<pre class="code-body" role="tabpanel" id="code-cpp" aria-labelledby="tab-cpp"><code>#include &lt;tessera/cot.hpp&gt;
+<pre class="code-body" role="tabpanel" id="code-cpp" aria-labelledby="tab-cpp" data-label="C++"><code>#include &lt;tessera/cot.hpp&gt;
 using namespace tessera;
 
 auto report = cot::make_position_report("ANDROID-0001", "RAVEN-2", 34.7304, -86.5861);
@@ -320,16 +320,16 @@ if (!parsed.ok()) {
     for (auto&amp; issue : parsed.issues)
         std::cerr &lt;&lt; issue.field &lt;&lt; ": " &lt;&lt; issue.message &lt;&lt; '\n';
 }</code></pre>
-<pre class="code-body" role="tabpanel" id="code-build" aria-labelledby="tab-build" hidden><code>git clone https://github.com/gavenrobertson/Tessera.git
+<pre class="code-body" role="tabpanel" id="code-build" aria-labelledby="tab-build" data-label="Build"><code>git clone https://github.com/gavenrobertson/Tessera.git
 cd Tessera
 cmake -S . -B build
 cmake --build build
 ctest --test-dir build --output-on-failure</code></pre>
-<pre class="code-body" role="tabpanel" id="code-cli" aria-labelledby="tab-cli" hidden><code>tessera send --lat 34.7304 --lon -86.5861 --callsign RAVEN-2 --count 10
+<pre class="code-body" role="tabpanel" id="code-cli" aria-labelledby="tab-cli" data-label="CLI"><code>tessera send --lat 34.7304 --lon -86.5861 --callsign RAVEN-2 --count 10
 tessera listen
 tessera listen --from tls://tak.example.org --cert user.pem --key user.key --ca ca.pem
 tessera validate message.xml</code></pre>
-<pre class="code-body" role="tabpanel" id="code-tests" aria-labelledby="tab-tests" hidden><code><!-- demo:ctest -->$ ctest --test-dir build
+<pre class="code-body" role="tabpanel" id="code-tests" aria-labelledby="tab-tests" data-label="Tests"><code><!-- demo:ctest -->$ ctest --test-dir build
 1/36 Test  #1: parses Z times with and without fractions .....................   Passed    0.01 sec
 2/36 Test  #2: applies numeric UTC offsets ...................................   Passed    0.00 sec
 3/36 Test  #3: rejects times CoT doesn't allow ...............................   Passed    0.00 sec

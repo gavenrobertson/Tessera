@@ -56,6 +56,7 @@ elevate · seamless · unleash · supercharge · journey · empower · boost · 
 - **Eighth option:** Write your own. It turns the message into an editor and checks every edit in the browser.
 - **Write-your-own note:** This one runs in your browser: the same C++ parser, compiled to WebAssembly (121 KB gzipped).
 - **Loading state:** Loading the parser…
+- **Load failure:** Not loaded / Couldn't load the WebAssembly parser. The other options still show captured output.
 - **Editor label:** Your message
 - Option labels and outputs live in `site/demo/capture.py`, which writes `site/demo/data.js`.
 
