@@ -51,3 +51,48 @@ TEST_CASE("doesn't invent group attributes that weren't there") {
     const auto xml = to_xml(e);
     CHECK(xml.find(R"(<__group name="Cyan"/>)") != std::string::npos);
 }
+
+TEST_CASE("doesn't invent track or contact attributes that weren't there") {
+    const auto r = parse(R"(<event version="2.0" uid="u" type="a-f-G" how="m-g" time="2026-12-15T18:30:00Z")"
+                         R"( start="2026-12-15T18:30:00Z" stale="2026-12-15T18:31:00Z">)"
+                         R"(<point lat="1" lon="2" hae="0" ce="0" le="0"/>)"
+                         R"(<detail><track speed="3"/><contact endpoint="*:-1:stcp"/></detail></event>)");
+    REQUIRE(r.ok());
+    CHECK_FALSE(r.event->detail.track->course);
+    CHECK_FALSE(r.event->detail.contact->callsign);
+    const auto xml = to_xml(*r.event);
+    CHECK(xml.find(R"(<contact endpoint="*:-1:stcp"/>)") != std::string::npos);
+    CHECK(xml.find(R"(<track speed="3"/>)") != std::string::npos);
+}
+
+TEST_CASE("leaves out a malformed extra fragment entirely") {
+    for (const auto* raw : {"<a><b>", R"(<link uid="x"/><oops)", R"(<__group name="Red" role="HQ"/></detail><x>)"}) {
+        INFO(raw);
+        auto e = make_position_report("u-1", "x", 0, 0);
+        e.detail.extra = {raw, R"(<takv os="34"/>)"};
+        e.extra = {raw};
+        const auto xml = to_xml(e);
+        CHECK(xml.find("<a") == std::string::npos);
+        CHECK(xml.find("<link") == std::string::npos);
+        CHECK(xml.find("<oops") == std::string::npos);
+        CHECK(xml.find("<__group") == std::string::npos);
+        CHECK(xml.find(R"(<takv os="34"/>)") != std::string::npos);
+        const auto back = parse(xml);
+        REQUIRE(back.ok());
+        CHECK_FALSE(back.event->detail.group);
+    }
+}
+
+TEST_CASE("an offset time at the end of year 9999 doesn't relay as an unreadable time") {
+    const auto r = parse(R"(<event version="2.0" uid="u" type="a-f-G" how="m-g" time="2026-12-15T18:30:00Z")"
+                         R"( start="2026-12-15T18:30:00Z" stale="9999-12-31T23:59:59-01:00">)"
+                         R"(<point lat="1" lon="2" hae="0" ce="0" le="0"/></event>)");
+    CHECK_FALSE(r.ok());
+    CHECK(has_issue(r.issues, "stale", Severity::error));
+}
+
+TEST_CASE("an event whose XML would not parse fails validation") {
+    auto e = make_position_report("u\x01", "a", 0, 0);
+    CHECK_FALSE(validate(e).empty());
+    CHECK_FALSE(parse(to_xml(e)).ok());
+}
