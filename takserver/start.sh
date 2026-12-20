@@ -1,7 +1,9 @@
 #!/bin/bash
-# Starts TAK Server's three services from WORKDIR/run: config, messaging, then API.
+# Starts TAK Server's three services from WORKDIR/run: config, messaging, then API,
+# then gives the admin certificate the admin role (make-admin.sh).
 # Usage: takserver/start.sh [WORKDIR]      (default: build-takserver)
 set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
 WORK="$(realpath -m "${1:-build-takserver}")"
 cd "$WORK/run"
 export JAVA_HOME=${JAVA_HOME:-/usr/lib/jvm/java-17-openjdk-amd64}
@@ -19,4 +21,10 @@ echo $! > pid-messaging
 sleep 20
 java $JVM -Dspring.profiles.active=api,duplicatelogs -Dkeystore.pkcs12.legacy -jar "$WAR" > logs-api.txt 2>&1 &
 echo $! > pid-api
-echo "Started. TLS streaming on 8089, admin UI on https://localhost:8443. Logs in $PWD."
+echo "Started. TLS streaming on 8089. Logs in $PWD."
+# The admin certificate gets its role only once the API service is up.
+if "$HERE/make-admin.sh" "$WORK"; then
+  echo "Admin UI on https://localhost:8443: import $PWD/certs/files/admin.p12 (password atakatak) into the browser."
+else
+  echo "Admin UI not ready: once the server is up, run takserver/make-admin.sh $WORK" >&2
+fi

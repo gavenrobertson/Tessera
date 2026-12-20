@@ -36,3 +36,11 @@ TEST_CASE("formats with milliseconds and round-trips") {
     CHECK(format_time(tp) == "2026-03-05T07:08:09.045Z");
     CHECK(parse_time(format_time(tp)) == tp);
 }
+
+TEST_CASE("rejects times an offset moves outside years 0000..9999") {
+    CHECK_FALSE(parse_time("9999-12-31T23:59:59-01:00"));
+    CHECK_FALSE(parse_time("0000-01-01T00:00:00+01:00"));
+    CHECK(parse_time("9999-12-31T23:59:59.999Z"));
+    CHECK(parse_time("0000-01-01T00:00:00Z"));
+    CHECK(parse_time("9999-12-31T22:59:59-01:00"));
+}

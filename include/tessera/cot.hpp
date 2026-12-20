@@ -15,15 +15,6 @@ using TimePoint = std::chrono::sys_time<std::chrono::milliseconds>;
 // CoT uses 9999999 to mean "unknown" for height and error values.
 inline constexpr double unknown = 9999999.0;
 
-struct Point {
-    double lat = 0.0;
-    double lon = 0.0;
-    double hae = unknown;  // height above ellipsoid, metres
-    double ce = unknown;   // circular error, metres
-    double le = unknown;   // linear (vertical) error, metres
-    bool operator==(const Point&) const = default;
-};
-
 // An attribute this library doesn't model, kept so it can be written back.
 struct Attribute {
     std::string name;
@@ -31,8 +22,18 @@ struct Attribute {
     bool operator==(const Attribute&) const = default;
 };
 
+struct Point {
+    double lat = 0.0;
+    double lon = 0.0;
+    double hae = unknown;  // height above ellipsoid, metres
+    double ce = unknown;   // circular error, metres
+    double le = unknown;   // linear (vertical) error, metres
+    std::vector<Attribute> other;
+    bool operator==(const Point&) const = default;
+};
+
 struct Contact {
-    std::string callsign;
+    std::optional<std::string> callsign;  // not written when absent
     std::optional<std::string> endpoint;  // e.g. "192.168.1.10:4242:tcp"
     std::vector<Attribute> other;         // phone, emailAddress, xmppUsername...
     bool operator==(const Contact&) const = default;
@@ -46,8 +47,8 @@ struct Group {  // <__group name="Cyan" role="Team Member"/>
 };
 
 struct Track {
-    double course = 0.0;  // degrees true
-    double speed = 0.0;   // metres per second
+    std::optional<double> course;  // degrees true; not written when absent
+    std::optional<double> speed;   // metres per second; not written when absent
     std::vector<Attribute> other;
     bool operator==(const Track&) const = default;
 };
@@ -69,8 +70,11 @@ struct Detail {
     // Children of <detail> this library doesn't model, kept as raw XML and
     // written back unchanged. Together with the `other` attributes above,
     // this means relaying a message keeps its content. Markup nested inside
-    // a modelled element (such as tags inside <remarks>) is not kept.
+    // a modelled element (such as tags inside <remarks>) is not kept; parse
+    // warns when it drops some. A fragment that isn't well-formed XML is an
+    // error in validate() and is left out by to_xml().
     std::vector<std::string> extra;
+    std::vector<Attribute> other;  // attributes on <detail> itself
     bool operator==(const Detail&) const = default;
 };
 
@@ -84,6 +88,11 @@ struct Event {
     TimePoint stale{};
     Point point;
     Detail detail;
+    std::vector<Attribute> other;  // access, qos, opex and any other <event> attribute
+    // Children of <event> other than the first <point> and the first
+    // <detail> (a second <detail>, for example), as raw XML. Written back
+    // after <detail>.
+    std::vector<std::string> extra;
     bool operator==(const Event&) const = default;
 };
 
@@ -118,7 +127,9 @@ struct ParseResult {
 // True for a dash-separated CoT type such as "a-f-G-U-C" or "b-t-f".
 [[nodiscard]] bool is_valid_type(std::string_view type);
 
-// ISO 8601 / XML Schema dateTime, e.g. "2026-12-15T18:30:00.000Z".
+// ISO 8601 / XML Schema dateTime, e.g. "2026-12-15T18:30:00.000Z". Times
+// that fall outside the years 0000..9999 once converted to UTC are rejected,
+// since format_time can't write them as a 4-digit year.
 [[nodiscard]] std::optional<TimePoint> parse_time(std::string_view text);
 [[nodiscard]] std::string format_time(TimePoint tp);
 

@@ -120,6 +120,11 @@ public:
         local.sin_port = htons(ep.port);
         local.sin_addr.s_addr = htonl(INADDR_ANY);
         if (::bind(fd, reinterpret_cast<sockaddr*>(&local), sizeof(local)) != 0) fail("bind");
+#ifdef IP_MULTICAST_ALL
+        // Linux otherwise delivers every group joined on this port by any
+        // socket on the host, not just the one this socket joins.
+        set_option(fd, IPPROTO_IP, IP_MULTICAST_ALL, 0, "IP_MULTICAST_ALL");
+#endif
 
         ip_mreq join{};
         join.imr_multiaddr = group;
@@ -167,9 +172,13 @@ Socket tcp_connect(const Endpoint& ep) {
     }
     std::unique_ptr<addrinfo, decltype(&::freeaddrinfo)> list(found, &::freeaddrinfo);
 
+    // Each address gets an equal share of what's left of the timeout, so one
+    // that silently drops SYNs (a broken IPv6 path, say) can't use it all up.
     const auto deadline = steady_clock::now() + connect_timeout;
     int last_errno = ETIMEDOUT;
-    for (auto* ai = found; ai != nullptr; ai = ai->ai_next) {
+    int remaining = 0;
+    for (auto* ai = found; ai != nullptr; ai = ai->ai_next) ++remaining;
+    for (auto* ai = found; ai != nullptr; ai = ai->ai_next, --remaining) {
         Socket s(::socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol));
         if (s.get() < 0) continue;
 #ifdef SO_NOSIGPIPE
@@ -181,9 +190,10 @@ Socket tcp_connect(const Endpoint& ep) {
             last_errno = errno;
             continue;
         }
-        if (!wait_for(s.get(), POLLOUT, deadline)) {
+        const auto attempt_deadline = steady_clock::now() + left_until(deadline) / remaining;
+        if (!wait_for(s.get(), POLLOUT, attempt_deadline)) {
             last_errno = ETIMEDOUT;
-            break;
+            continue;
         }
         int err = 0;
         socklen_t len = sizeof err;
@@ -351,14 +361,20 @@ public:
             const SigpipeGuard guard;
             const int rc = SSL_connect(ssl);
             if (rc == 1) break;
-            if (!wait_after(rc, deadline)) {
+            const auto waited = wait_after(rc, deadline);
+            if (waited == Wait::timed_out) {
+                ERR_clear_error();
+                throw std::runtime_error(std::format("TLS handshake with {}:{} timed out after {} s", ep.host,
+                                                     ep.port, connect_timeout.count()));
+            }
+            if (waited == Wait::failed) {
                 const long verify = SSL_get_verify_result(ssl);
                 if (verify != X509_V_OK) {
                     throw std::runtime_error(std::format("TLS handshake with {}:{} failed: {}", ep.host,
                                                          ep.port, X509_verify_cert_error_string(verify)));
                 }
                 throw std::runtime_error(
-                    openssl_error(std::format("TLS handshake with {}:{} failed or timed out", ep.host, ep.port)));
+                    openssl_error(std::format("TLS handshake with {}:{} failed", ep.host, ep.port)));
             }
         }
         healthy_ = true;
@@ -390,9 +406,10 @@ public:
             const int rc = SSL_write_ex(ssl_.get(), message.data(), message.size(), &written);
             if (rc == 1) {
                 message.remove_prefix(written);
-            } else if (!wait_after(rc, deadline)) {
+            } else if (const auto waited = wait_after(rc, deadline); waited != Wait::ready) {
                 healthy_ = false;
-                throw std::runtime_error(openssl_error("TLS write failed or timed out"));
+                if (waited == Wait::timed_out) throw std::runtime_error("TLS write timed out");
+                throw std::runtime_error(openssl_error("TLS write failed"));
             }
         }
     }
@@ -415,22 +432,28 @@ public:
                 healthy_ = false;
                 throw std::runtime_error(openssl_error("TLS read failed"));
             }
-            if (!wait_after(rc, deadline)) return std::nullopt;
+            if (wait_after(rc, deadline) != Wait::ready) return std::nullopt;
         }
     }
 
 private:
     // After a non-blocking SSL call that didn't finish, waits until it can
-    // make progress. False on a real error or when the deadline passes.
-    bool wait_after(int rc, steady_clock::time_point deadline) {
+    // make progress. A timeout is told apart from a real error so the caller
+    // doesn't report a stale errno (EAGAIN) as the cause.
+    enum class Wait { ready, timed_out, failed };
+    Wait wait_after(int rc, steady_clock::time_point deadline) {
+        short events = 0;
         switch (SSL_get_error(ssl_.get(), rc)) {
             case SSL_ERROR_WANT_READ:
-                return wait_for(sock_.get(), POLLIN, deadline);
+                events = POLLIN;
+                break;
             case SSL_ERROR_WANT_WRITE:
-                return wait_for(sock_.get(), POLLOUT, deadline);
+                events = POLLOUT;
+                break;
             default:
-                return false;
+                return Wait::failed;
         }
+        return wait_for(sock_.get(), events, deadline) ? Wait::ready : Wait::timed_out;
     }
 
     std::string password_;
@@ -484,6 +507,42 @@ std::size_t tag_end(std::string_view buf, std::size_t pos) {
     return std::string_view::npos;
 }
 
+// Markup whose text is never a tag: CDATA, comments, processing instructions.
+constexpr std::array<std::pair<std::string_view, std::string_view>, 3> sections{
+    {{"<![CDATA[", "]]>"}, {"<!--", "-->"}, {"<?", "?>"}}};
+
+// Where the next "<event" start tag outside comments, CDATA and PIs is.
+// `incomplete` means the buffer ends inside a construct starting at `pos`
+// that may hide or be one, so everything from `pos` on has to be kept.
+struct Start {
+    Match match;
+    std::size_t pos;
+};
+
+Start find_start(std::string_view buf) {
+    constexpr auto npos = std::string_view::npos;
+    std::size_t i = 0;
+    while ((i = buf.find('<', i)) != npos) {
+        bool skipped = false;
+        for (const auto& [open, close] : sections) {
+            const auto m = match_at(buf, i, open);
+            if (m == Match::incomplete) return {Match::incomplete, i};
+            if (m == Match::yes) {
+                const auto e = buf.find(close, i + open.size());
+                if (e == npos) return {Match::incomplete, i};
+                i = e + close.size();
+                skipped = true;
+                break;
+            }
+        }
+        if (skipped) continue;
+        const auto m = match_tag(buf, i, "<event");
+        if (m != Match::no) return {m, i};
+        ++i;
+    }
+    return {Match::no, npos};
+}
+
 // One past the end of the event that starts at `start`, or npos if it isn't
 // all here yet. Skips comments, CDATA and processing instructions, so a
 // "</event>" inside remarks text doesn't end the frame early.
@@ -492,14 +551,13 @@ std::size_t event_end(std::string_view buf, std::size_t start) {
     int depth = 0;
     std::size_t i = start;
     while ((i = buf.find('<', i)) != npos) {
-        for (const auto& [open, close] : {std::pair{"<![CDATA[", "]]>"}, std::pair{"<!--", "-->"},
-                                          std::pair{"<?", "?>"}}) {
+        for (const auto& [open, close] : sections) {
             const auto m = match_at(buf, i, open);
             if (m == Match::incomplete) return npos;
             if (m == Match::yes) {
-                const auto e = buf.find(close, i + std::string_view(open).size());
+                const auto e = buf.find(close, i + open.size());
                 if (e == npos) return npos;
-                i = e + std::string_view(close).size();
+                i = e + close.size();
                 goto next_tag;
             }
         }
@@ -607,22 +665,90 @@ std::unique_ptr<Connection> connect(const Endpoint& ep, const Options& opt) {
 
 void StreamFramer::feed(std::string_view bytes) { buf_.append(bytes); }
 
-std::optional<std::string> StreamFramer::next() {
+// Throws away the rest of a dropped event, or of a dropped comment, CDATA
+// or PI, as it arrives, tracking the same structure event_end does so that
+// "<event" text inside it isn't taken for a new frame. True once it's over.
+bool StreamFramer::skip_dropped() {
+    constexpr auto npos = std::string::npos;
+    // Walk with a read offset and erase the consumed prefix once on the way
+    // out: erasing per tag would move the rest of a large buffer every step.
+    std::size_t pos = 0;
+    const auto consume_to = [&](std::size_t to) {
+        drop_skipped_ += to - pos;
+        pos = to;
+    };
+    const auto done = [&](bool result) {
+        buf_.erase(0, pos);
+        return result;
+    };
     while (true) {
-        // Find the start of the next event, ignoring anything before it
-        // (keep-alive whitespace, stray bytes).
-        std::size_t start = std::string::npos;
-        for (auto pos = buf_.find("<event"); pos != std::string::npos; pos = buf_.find("<event", pos + 1)) {
-            if (match_tag(buf_, pos, "<event") != Match::no) {
-                start = pos;
+        // A stream that never closes the dropped part would otherwise be
+        // ignored forever: past this, give up and look for the next event.
+        // Saturating, so a caller passing a huge max_message can't wrap the limit.
+        if (drop_skipped_ / 8 >= max_) return done(true);
+        if (!drop_close_.empty()) {
+            const auto e = buf_.find(drop_close_, pos);
+            if (e == npos) {
+                // Keep a tail that may be the start of the end marker.
+                consume_to(std::max(pos, buf_.size() - std::min(buf_.size(), drop_close_.size() - 1)));
+                return done(false);
+            }
+            consume_to(e + drop_close_.size());
+            drop_close_.clear();
+            if (drop_depth_ == 0) return done(true);
+            continue;
+        }
+        const auto i = buf_.find('<', pos);
+        if (i == npos) {
+            consume_to(buf_.size());
+            return done(false);
+        }
+        consume_to(i);
+        bool section = false;
+        for (const auto& [open, close] : sections) {
+            const auto m = match_at(buf_, pos, open);
+            if (m == Match::incomplete) return done(false);
+            if (m == Match::yes) {
+                drop_close_ = close;
+                consume_to(pos + open.size());
+                section = true;
                 break;
             }
         }
-        if (start == std::string::npos) {
-            // Keep a declaration that may belong to the next event, or a "<"
-            // that may be the start of "<event", and drop the rest.
+        if (section) continue;
+        const auto close = match_tag(buf_, pos, "</event");
+        const auto open = match_tag(buf_, pos, "<event");
+        if (close == Match::incomplete || open == Match::incomplete) return done(false);
+        const auto e = tag_end(buf_, pos);
+        if (e == npos) {
+            if (buf_.size() - pos <= max_) return done(false);
+            buf_.clear();  // a tag that never ends: give up on this one too
+            return true;
+        }
+        if (close == Match::yes) {
+            --drop_depth_;
+        } else if (open == Match::yes && buf_[e - 1] != '/') {
+            ++drop_depth_;
+        }
+        consume_to(e + 1);
+        if (drop_depth_ <= 0) return done(true);
+    }
+}
+
+std::optional<std::string> StreamFramer::next() {
+    while (true) {
+        if (dropping_) {
+            if (!skip_dropped()) return std::nullopt;
+            dropping_ = false;
+        }
+
+        // Find the start of the next event, ignoring anything before it
+        // (keep-alive whitespace, stray bytes, comments).
+        const auto [found, start] = find_start(buf_);
+        if (found == Match::no) {
+            // Keep a declaration that may belong to the next event and drop
+            // the rest.
             auto keep = buf_.rfind("<?xml");
-            if (keep == std::string::npos) keep = buf_.rfind('<');
             if (keep == std::string::npos || buf_.size() - keep > max_) keep = buf_.size();
             buf_.erase(0, keep);
             return std::nullopt;
@@ -637,10 +763,19 @@ std::optional<std::string> StreamFramer::next() {
             }
         }
 
-        const auto end = event_end(buf_, start);
+        const auto end = found == Match::yes ? event_end(buf_, start) : std::string::npos;
         if (end == std::string::npos) {
-            // An event that never ends would otherwise grow the buffer forever.
-            if (buf_.size() - begin > max_) buf_.clear();
+            buf_.erase(0, begin);
+            // An event (or comment) that never ends would otherwise grow the
+            // buffer forever. Drop it, and the rest of it as it arrives.
+            if (buf_.size() > max_) {
+                buf_.erase(0, start - begin);
+                dropping_ = true;
+                drop_depth_ = 0;
+                drop_close_.clear();
+                drop_skipped_ = 0;
+                continue;
+            }
             return std::nullopt;
         }
         if (end - begin > max_) {  // complete but too big: skip it

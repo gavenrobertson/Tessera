@@ -46,7 +46,9 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; scroll-padding-top: var(--space-6); }
+/* Clears the sticky header: app.js sets --header-h to its measured height.
+   Without JS, the fallback covers the two-line header on narrow screens. */
+html { -webkit-text-size-adjust: 100%; scroll-padding-top: calc(var(--header-h, calc(var(--space-7) + var(--space-1))) + var(--space-2)); }
 
 body {
   margin: 0;
@@ -221,6 +223,12 @@ p { margin: 0 0 var(--space-4); max-width: 66ch; }
 .tabs [role="tab"][aria-selected="true"] { border-color: var(--ink); background: var(--ink); color: var(--paper); text-decoration: none; }
 .tool { border: 0; background: none; color: var(--friend); font-family: var(--font-mono); font-size: 13px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.04em; padding: var(--space-2) 0; }
 .tool:hover { text-decoration: underline; }
+/* Without JS the tabs, Copy and Replay can't work: hide them and stack every panel. */
+html:not(.js) .tabbar { display: none; }
+/* On narrow screens the tool button sits above the tabs, so the selected tab still joins its panel. */
+@media (max-width: 479px) { .tabbar > .tool { order: -1; margin-left: auto; } .tabbar > .tabs { flex-basis: 100%; } }
+html:not(.js) [role="tabpanel"] + [role="tabpanel"] { margin-top: var(--space-3); }
+html:not(.js) .code-body[data-label]::before { content: attr(data-label); display: block; margin-bottom: var(--space-2); font-family: var(--font-mono); font-size: 13px; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; color: var(--soft-on-ink); }
 
 /* ---------- On the wire ---------- */
 .wire { margin-top: var(--space-5); }
@@ -238,12 +246,12 @@ p { margin: 0 0 var(--space-4); max-width: 66ch; }
 .caption { font-size: 14px; color: var(--ink-soft); margin-top: var(--space-3); }
 
 /* ---------- Server side (in Live picture): TAK Server's own console ---------- */
-.server-side { margin-top: var(--space-6); border-top: 1px solid var(--ink-soft); padding-top: var(--space-4); }
+.server-side { margin-top: var(--space-6); border-top: 1px solid var(--ink-soft); padding-top: var(--space-4); padding-bottom: 0; border-bottom: 0; }
 .server-side-h { margin: 0; }
 .server-side > p { max-width: 62ch; margin: var(--space-3) 0 0; }
 .shots { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); margin-top: var(--space-5); align-items: start; }
 .shot { margin: 0; }
-.shot img { display: block; width: 100%; max-width: 460px; height: auto; border: 1px solid var(--ink-soft); }
+.shot img { display: block; width: auto; max-width: 100%; height: auto; border: 1px solid var(--ink-soft); }
 .shot .caption { max-width: 46ch; }
 @media (min-width: 1024px) { .shots { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
@@ -307,6 +315,10 @@ button.unit:hover .unit-label { border-color: var(--ink); }
 .pic-log .term-body { position: relative; min-height: 0; max-height: 18em; overflow-y: auto; }
 .pic-log .row { display: block; padding-left: 2ch; text-indent: -2ch; }
 .pic-log .term-body:focus-visible { outline: 2px solid var(--friend-on-ink); outline-offset: -4px; }
+/* Without JS there's no replay to scroll the log: show the whole session. */
+html:not(.js) .pic-side { contain: none; }
+html:not(.js) .pic-log, html:not(.js) .pic-log .term-body { flex: none; }
+html:not(.js) .pic-log .term-body { max-height: none; overflow: visible; }
 .pic-msg-detail { margin: var(--space-2) var(--space-4) 0; font-size: 14px; color: var(--soft-on-ink); }
 .pic-msg .term-body { min-height: 0; overflow-wrap: anywhere; }
 .pic-msg[hidden] { display: none; }
@@ -329,7 +341,8 @@ button.unit:hover .unit-label { border-color: var(--ink); }
 
 /* ---------- Code ---------- */
 .code { margin-top: var(--space-5); }
-.code-body { background: var(--ink); color: var(--paper); padding: var(--space-4); font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.code-body { background: var(--ink); color: var(--paper); padding: var(--space-4); font-size: 14px; line-height: 1.6; white-space: pre; overflow-x: auto; }
+.code-body:focus-visible { outline: 2px solid var(--friend-on-ink); outline-offset: -4px; }
 
 /* ---------- Footer ---------- */
 .site-footer { padding-block: var(--space-6); font-size: 15px; color: var(--ink-soft); }

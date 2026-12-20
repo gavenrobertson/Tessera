@@ -169,18 +169,18 @@ sent 566 bytes to mcast://239.2.3.1:6969<!-- /demo:send --></pre>
                 <figcaption class="label">listener</figcaption>
                 <pre class="term-body" data-term="listen"><!-- demo:listen -->$ tessera listen --count 3
 listening on mcast://239.2.3.1:6969 (Ctrl+C to stop)
-20:06:13Z  a-f-G-U-C  RAVEN-2  34.73040,-86.58610  tessera-576adcbf  "on the ridge"
-20:06:13Z  a-f-G-U-C  RAVEN-2  34.73110,-86.58740  tessera-228fad6b  "moving west"
-18:31:12Z  a-h-G-E-V  Vehicle 1  34.74110,-86.60120  marker-7f3a  "Two vehicles, heading west on the access road."<!-- /demo:listen --></pre>
+02:15:31Z  a-f-G-U-C  RAVEN-2  34.73040,-86.58610  tessera-88894c65  "on the ridge"
+02:15:32Z  a-f-G-U-C  RAVEN-2  34.73110,-86.58740  tessera-fb88888e  "moving west"
+18:31:12Z  a-h-G-E-V  Vehicle 1  34.74110,-86.60120  marker-7f3a  [stale]  "Two vehicles, heading west on the access road."<!-- /demo:listen --></pre>
               </figure>
             </div>
           </div>
-          <div class="wire-panel" role="tabpanel" id="panel-tls" aria-labelledby="tab-tls" hidden>
+          <div class="wire-panel" role="tabpanel" id="panel-tls" aria-labelledby="tab-tls">
             <figure class="term term-solo">
               <figcaption class="label">client · mutual TLS · openssl s_server standing in for TAK Server</figcaption>
               <pre class="term-body" data-term="tls"><!-- demo:tls -->$ tessera listen --from tls://localhost:18089 --cert user.pem --key user.key --key-password atakatak --ca ca.pem --count 1
 listening on tls://localhost:18089 (Ctrl+C to stop)
-18:31:12Z  a-h-G-E-V  Vehicle 1  34.74110,-86.60120  marker-7f3a  "Two vehicles, heading west on the access road."
+18:31:12Z  a-h-G-E-V  Vehicle 1  34.74110,-86.60120  marker-7f3a  [stale]  "Two vehicles, heading west on the access road."
 $ tessera listen --from tls://localhost:18089 --ca ca.pem
 listening on tls://localhost:18089 (Ctrl+C to stop)
 tessera: TLS read failed: error:0A00045C:SSL routines::tlsv13 alert certificate required<!-- /demo:tls --></pre>
@@ -221,24 +221,7 @@ tessera: TLS read failed: error:0A00045C:SSL routines::tlsv13 alert certificate 
               </div>
               <figure class="term pic-log">
                 <figcaption class="label">tessera listen</figcaption>
-                <pre class="term-body" tabindex="0" aria-label="What the tablet's tessera listen printed"><!-- demo:picture-log -->$ tessera listen --from tls://localhost:8089 --cert TABLET.pem --key TABLET.key --key-password atakatak --ca ca.pem
-listening on tls://localhost:8089 (Ctrl+C to stop)
-22:26:18Z  a-f-G-U-C  RAVEN-2  34.72620,-86.59580  ANDROID-RAVEN-2
-22:26:19Z  a-f-G-U-C  RAVEN-2  34.72810,-86.59310  ANDROID-RAVEN-2
-22:26:19Z  a-f-G-U-C  RAVEN-3  34.72580,-86.59610  ANDROID-RAVEN-3
-22:26:20Z  a-n-G  TRUCK-7  34.73020,-86.59610  MARKER-TRUCK-7  "white pickup, two occupants"
-22:26:21Z  a-f-G-U-C  RAVEN-2  34.72970,-86.58990  ANDROID-RAVEN-2
-22:26:21Z  a-f-G-U-C  RAVEN-3  34.72770,-86.59340  ANDROID-RAVEN-3
-22:26:22Z  a-f-G-U-C  RAVEN-2  34.73180,-86.58740  ANDROID-RAVEN-2
-22:26:22Z  a-f-G-U-C  RAVEN-3  34.72930,-86.59020  ANDROID-RAVEN-3
-22:26:22Z  a-u-G  TGT-01  34.73980,-86.57790  MARKER-TGT-01  "movement in the treeline"
-22:26:23Z  a-f-G-U-C  RAVEN-2  34.73390,-86.58510  ANDROID-RAVEN-2
-22:26:24Z  a-f-G-U-C  RAVEN-3  34.73140,-86.58770  ANDROID-RAVEN-3
-22:26:25Z  a-f-G-U-C  RAVEN-2  34.73570,-86.58220  ANDROID-RAVEN-2
-22:26:25Z  a-f-G-U-C  RAVEN-3  34.73350,-86.58540  ANDROID-RAVEN-3
-22:26:25Z  a-h-G  TGT-01  34.74010,-86.57710  MARKER-TGT-01  "confirmed hostile, two vehicles"
-22:26:26Z  a-f-G-U-C  RAVEN-2  34.73720,-86.57970  ANDROID-RAVEN-2
-22:26:27Z  a-f-G-U-C  RAVEN-3  34.73530,-86.58250  ANDROID-RAVEN-3<!-- /demo:picture-log --></pre>
+                <pre class="term-body" tabindex="0" aria-label="What the tablet's tessera listen printed"><!-- demo:picture-log --><span class="row prompt">$ tessera listen --from tls://localhost:8089 --cert TABLET.pem --key TABLET.key --key-password atakatak --ca ca.pem</span><span class="row dim">listening on tls://localhost:8089 (Ctrl+C to stop)</span><span class="row">22:26:18Z  a-f-G-U-C  RAVEN-2  34.72620,-86.59580  ANDROID-RAVEN-2</span><span class="row">22:26:19Z  a-f-G-U-C  RAVEN-2  34.72810,-86.59310  ANDROID-RAVEN-2</span><span class="row">22:26:19Z  a-f-G-U-C  RAVEN-3  34.72580,-86.59610  ANDROID-RAVEN-3</span><span class="row">22:26:20Z  a-n-G  TRUCK-7  34.73020,-86.59610  MARKER-TRUCK-7  "white pickup, two occupants"</span><span class="row">22:26:21Z  a-f-G-U-C  RAVEN-2  34.72970,-86.58990  ANDROID-RAVEN-2</span><span class="row">22:26:21Z  a-f-G-U-C  RAVEN-3  34.72770,-86.59340  ANDROID-RAVEN-3</span><span class="row">22:26:22Z  a-f-G-U-C  RAVEN-2  34.73180,-86.58740  ANDROID-RAVEN-2</span><span class="row">22:26:22Z  a-f-G-U-C  RAVEN-3  34.72930,-86.59020  ANDROID-RAVEN-3</span><span class="row">22:26:22Z  a-u-G  TGT-01  34.73980,-86.57790  MARKER-TGT-01  "movement in the treeline"</span><span class="row">22:26:23Z  a-f-G-U-C  RAVEN-2  34.73390,-86.58510  ANDROID-RAVEN-2</span><span class="row">22:26:24Z  a-f-G-U-C  RAVEN-3  34.73140,-86.58770  ANDROID-RAVEN-3</span><span class="row">22:26:25Z  a-f-G-U-C  RAVEN-2  34.73570,-86.58220  ANDROID-RAVEN-2</span><span class="row">22:26:25Z  a-f-G-U-C  RAVEN-3  34.73350,-86.58540  ANDROID-RAVEN-3</span><span class="row">22:26:25Z  a-h-G  TGT-01  34.74010,-86.57710  MARKER-TGT-01  "confirmed hostile, two vehicles"</span><span class="row">22:26:26Z  a-f-G-U-C  RAVEN-2  34.73720,-86.57970  ANDROID-RAVEN-2</span><span class="row">22:26:27Z  a-f-G-U-C  RAVEN-3  34.73530,-86.58250  ANDROID-RAVEN-3</span><!-- /demo:picture-log --></pre>
               </figure>
             </div>
           </div>
@@ -308,7 +291,7 @@ listening on tls://localhost:8089 (Ctrl+C to stop)
             </div>
             <button class="tool copy" type="button">Copy</button>
           </div>
-<pre class="code-body" role="tabpanel" id="code-cpp" aria-labelledby="tab-cpp"><code>#include &lt;tessera/cot.hpp&gt;
+<pre class="code-body" role="tabpanel" tabindex="0" id="code-cpp" aria-labelledby="tab-cpp" data-label="C++"><code>#include &lt;tessera/cot.hpp&gt;
 using namespace tessera;
 
 auto report = cot::make_position_report("ANDROID-0001", "RAVEN-2", 34.7304, -86.5861);
@@ -320,28 +303,28 @@ if (!parsed.ok()) {
     for (auto&amp; issue : parsed.issues)
         std::cerr &lt;&lt; issue.field &lt;&lt; ": " &lt;&lt; issue.message &lt;&lt; '\n';
 }</code></pre>
-<pre class="code-body" role="tabpanel" id="code-build" aria-labelledby="tab-build" hidden><code>git clone https://github.com/gavenrobertson/Tessera.git
+<pre class="code-body" role="tabpanel" tabindex="0" id="code-build" aria-labelledby="tab-build" data-label="Build"><code>git clone https://github.com/gavenrobertson/Tessera.git
 cd Tessera
 cmake -S . -B build
 cmake --build build
 ctest --test-dir build --output-on-failure</code></pre>
-<pre class="code-body" role="tabpanel" id="code-cli" aria-labelledby="tab-cli" hidden><code>tessera send --lat 34.7304 --lon -86.5861 --callsign RAVEN-2 --count 10
+<pre class="code-body" role="tabpanel" tabindex="0" id="code-cli" aria-labelledby="tab-cli" data-label="CLI"><code>tessera send --lat 34.7304 --lon -86.5861 --callsign RAVEN-2 --count 10
 tessera listen
 tessera listen --from tls://tak.example.org --cert user.pem --key user.key --ca ca.pem
 tessera validate message.xml</code></pre>
-<pre class="code-body" role="tabpanel" id="code-tests" aria-labelledby="tab-tests" hidden><code><!-- demo:ctest -->$ ctest --test-dir build
-1/36 Test  #1: parses Z times with and without fractions .....................   Passed    0.01 sec
-2/36 Test  #2: applies numeric UTC offsets ...................................   Passed    0.00 sec
-3/36 Test  #3: rejects times CoT doesn't allow ...............................   Passed    0.00 sec
-4/36 Test  #4: formats with milliseconds and round-trips .....................   Passed    0.00 sec
-5/36 Test  #5: reads a real ATAK position report .............................   Passed    0.00 sec
-6/36 Test  #6: keeps remarks and unknown elements ............................   Passed    0.00 sec
+<pre class="code-body" role="tabpanel" tabindex="0" id="code-tests" aria-labelledby="tab-tests" data-label="Tests"><code><!-- demo:ctest -->$ ctest --test-dir build
+1/56 Test  #1: parses Z times with and without fractions ....................................   Passed    0.00 sec
+2/56 Test  #2: applies numeric UTC offsets ..................................................   Passed    0.00 sec
+3/56 Test  #3: rejects times CoT doesn't allow ..............................................   Passed    0.00 sec
+4/56 Test  #4: formats with milliseconds and round-trips ....................................   Passed    0.00 sec
+5/56 Test  #5: rejects times an offset moves outside years 0000..9999 .......................   Passed    0.00 sec
+6/56 Test  #6: reads a real ATAK position report ............................................   Passed    0.00 sec
 ...
-35/36 Test #35: multicast loopback: send then receive .........................   Passed    0.00 sec
-36/36 Test #36: tcp: receives events a server streams .........................   Passed    0.02 sec
+55/56 Test #55: tcp: receives events a server streams ........................................   Passed    0.02 sec
+56/56 Test #56: cli ..........................................................................   Passed    2.87 sec
 
-100% tests passed, 0 tests failed out of 36
-Total Test time (real) =   0.36 sec<!-- /demo:ctest --></code></pre>
+100% tests passed, 0 tests failed out of 56
+Total Test time (real) =   3.32 sec<!-- /demo:ctest --></code></pre>
         </div>
       </div>
     </section>

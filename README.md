@@ -6,7 +6,7 @@ A small C++20 library for **Cursor on Target (CoT)** messages, the XML format th
 
 - **Parse** CoT XML into typed structs. Malformed input never throws: every problem comes back as an issue with a field name.
 - **Validate** against the CoT 2.0 base rules: required attributes, type grammar (`a-f-G-U-C`), ISO 8601 times, `stale` after `start`, and lat/lon and error ranges.
-- **Write** compact wire XML or indented XML. `<detail>` children the library doesn't model are kept and written back, so relaying a message never loses data.
+- **Write** compact wire XML or indented XML. Attributes and elements the library doesn't model are kept and written back, so relaying a message keeps every element and attribute. The one exception is markup nested inside a modelled element (such as tags inside `<remarks>`), which is dropped with a warning.
 - **Send and receive** over the ATAK multicast mesh (`239.2.3.1:6969`), TAK Server over TCP (`8087`), or TLS with client certificates (`8089`).
 
 It's tested against real ATAK messages and the official TAK Server 5.7, fuzzed, and was fixed after an independent review found 10 bugs.
@@ -227,18 +227,22 @@ Event
 ├── version            "2.0"
 ├── uid, type, how     strings
 ├── time, start, stale TimePoint (std::chrono::sys_time<milliseconds>, UTC)
-├── point: Point       lat, lon, hae, ce, le   (hae/ce/le default to cot::unknown = 9999999)
-└── detail: Detail
-    ├── contact  optional<Contact>   callsign, endpoint (optional), other
-    ├── group    optional<Group>     name, role, other       ← <__group>
-    ├── track    optional<Track>     course (° true), speed (m/s), other
-    ├── remarks  optional<Remarks>   text, other              ← assignable from a string
-    └── extra    vector<string>      any other <detail> child, as raw XML
+├── point: Point       lat, lon, hae, ce, le, other   (hae/ce/le default to cot::unknown = 9999999)
+├── detail: Detail
+│   ├── contact  optional<Contact>   callsign (optional), endpoint (optional), other
+│   ├── group    optional<Group>     name, role, other       ← <__group>
+│   ├── track    optional<Track>     course (° true, optional), speed (m/s, optional), other
+│   ├── remarks  optional<Remarks>   text, other              ← assignable from a string
+│   ├── extra    vector<string>      any other <detail> child, as raw XML
+│   └── other    vector<Attribute>   attributes on <detail> itself
+├── other              vector<Attribute>  access, qos, opex and any other <event> attribute
+└── extra              vector<string>     any other <event> child, such as a second <detail>, as raw XML
 ```
 
-- **`other`** holds attributes the library doesn't model on those four elements, such as `phone` on `contact` or ATAK's `source`, `time` and `to` on `remarks`. They're written back on output.
-- **`extra`** holds every other child of `<detail>` (`takv`, `status`, `link`, TAK Server's `_flow-tags_`, …) as it came in.
-- Markup nested *inside* a modelled element, such as tags inside `<remarks>`, is not kept.
+- **`other`** holds attributes the library doesn't model on `event`, `point`, `detail` and the four modelled detail elements, such as `access` on `event`, `phone` on `contact` or ATAK's `source`, `time` and `to` on `remarks`. They're written back on output.
+- **`extra`** on `Detail` holds every other child of `<detail>` (`takv`, `status`, `link`, TAK Server's `_flow-tags_`, …) as it came in. **`extra`** on `Event` does the same for children of `<event>` other than the first `<point>` and the first `<detail>`.
+- Optional values that were absent on input (`callsign`, `course`, `speed`, `endpoint`) stay absent on output, so relaying never adds an attribute.
+- Markup nested *inside* a modelled element, such as tags inside `<remarks>`, is not kept. `parse` warns when it drops some.
 - Every struct has a defaulted `operator==`, so a round trip can be checked with `==`.
 
 ### Parsing
@@ -279,7 +283,10 @@ std::vector<cot::Issue> validate(const cot::Event&);
 | `lat` / `lon` | Outside -90..90 / -180..180 |
 | `hae` | Not a finite number |
 | `ce` / `le` | Negative |
+| `time` `start` `stale` | Outside the years 0000..9999 (an offset such as `9999-12-31T23:59:59-01:00` can push a time there) |
 | `stale` | Not after `start` |
+| `uid` `version` `callsign` `endpoint` `group` `remarks`, and any `other` attribute | Contains a control character XML 1.0 forbids |
+| `extra` | A raw fragment in `Detail::extra` or `Event::extra` isn't well-formed XML, or has a repeated attribute or forbidden control character. `to_xml` leaves such a fragment out |
 
 **Warnings** (the message is still ok):
 
@@ -289,11 +296,13 @@ std::vector<cot::Issue> validate(const cot::Event&);
 | `hae` `ce` `le` | Missing; `9999999` is used |
 | `type` | An `a-` type with an unknown affiliation (not one of `pufanshjkox`) or battle dimension (not one of `PAGSUXF`) |
 | `start` | Before `time` |
-| `callsign` | `<contact>` with an empty callsign |
+| `callsign` | `<contact>` with no callsign or an empty one |
+| `course` `speed` | Missing from `<track>` (left unset, not written back) |
+| `contact` `__group` `track` `remarks` `point` | Has child elements, which aren't kept |
 | `course` | Outside 0..360 |
 | `speed` | Negative |
 
-Numbers are read strictly: `nan`, `inf` and trailing text such as `34.7abc` are errors. A leading `+` is allowed.
+Numbers are read strictly: `nan`, `inf`, trailing text such as `34.7abc` and a second sign such as `+-5` are errors. A single leading `+` is allowed.
 
 ### Times
 
@@ -309,6 +318,7 @@ The accepted form is `YYYY-MM-DDThh:mm:ss`, then an optional fraction, then `Z` 
 - Fractions of any length are accepted and kept to the millisecond.
 - Lower-case `t` and `z` are accepted. Surrounding whitespace is trimmed.
 - Invalid dates (`2026-02-30`) are rejected. A leap second (`:60`) is read as `:59`.
+- A time that falls outside the years 0000..9999 once converted to UTC is rejected, since it couldn't be written back as a four-digit year.
 - `format_time` always writes UTC with milliseconds: `2026-12-15T18:30:00.000Z`.
 
 ### Writing
@@ -323,7 +333,7 @@ bool is_valid_type(std::string_view);
 - Compact output (the default) is what goes on the wire. `pretty = true` indents with two spaces.
 - Every message starts with `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`.
 - Values are escaped, so a callsign can't add markup.
-- The output says the same thing as the input but isn't byte-identical. Typed `<detail>` children come first (`contact`, `__group`, `track`, `remarks`), then the extras in their original order. Numbers are written in their shortest exact form, so `9999999.0` becomes `9999999`.
+- The output says the same thing as the input but isn't byte-identical. Typed `<detail>` children come first (`contact`, `__group`, `track`, `remarks`), then the extras in their original order. Other `<event>` children, such as a second `<detail>`, come after `<detail>`. Numbers are written in their shortest exact form, so `9999999.0` becomes `9999999`.
 - `make_position_report` builds what ATAK sends every few seconds per device: type `a-f-G-U-C`, how `m-g`, `time` = `start` = `at`, `stale` = `at + stale_after`, unknown height and errors, and a `<contact>` with the callsign.
 
 Output of [`examples/position_report.cpp`](examples/position_report.cpp):
@@ -425,7 +435,7 @@ tessera send --lat 34.7304 --lon -86.5861 --callsign RAVEN-2 --count 10
 | `--count N` | `1` | Up to 1,000,000 |
 | `--interval SECONDS` | `5` | 0 to 86400; fractions allowed |
 
-Every send gets fresh `time`, `start` and `stale` values. The message is validated before the connection opens, so a bad value fails fast without sending anything:
+Every send of a built report gets fresh `time`, `start` and `stale` values. The message is validated before the connection opens, so a bad value fails fast without sending anything:
 
 ```bash
 tessera send --lat 95 --lon 0
@@ -435,16 +445,16 @@ error    lat: lat 95 is outside -90..90
 tessera: the message would be invalid; not sending it
 ```
 
-**Send a file** with `--file PATH` (or `-` for stdin). It's validated and re-written compactly first. `--count` and `--interval` still apply.
+**Send a file** with `--file PATH` (or `-` for stdin). It's validated and re-written compactly first. `--count` and `--interval` still apply. The file's own `time`, `start` and `stale` are sent unchanged on every repeat, so a file whose `stale` has passed arrives stale, and ATAK greys out or drops it. `examples/hostile_marker.xml` went stale on 2026-12-16, so a listener marks it `[stale]`.
 
 ```bash
 tessera send --file examples/hostile_marker.xml
 ```
 
-**Stream** many events over one connection with `--stream`. Events are read from stdin as they arrive. Each one is checked, and an invalid one is skipped with its issues printed. This is how a simulated device should talk to a TAK Server (see [How TAK Server behaves](#how-tak-server-behaves)).
+**Stream** many events over one connection with `--stream`. Events are read from stdin as they arrive. Each one is checked, and an invalid one is skipped with its issues printed. Like `--file`, each event keeps its own times. This is how a simulated device should talk to a TAK Server (see [How TAK Server behaves](#how-tak-server-behaves)).
 
 ```bash
-cat reports.xml | tessera send --stream --to tls://tak.example.org --cert user.pem --key user.key --key-password atakatak --ca ca.pem
+cat reports.xml | tessera send --stream --to tls://tak.example.org --cert user.pem --key user.key --key-password-file key-password.txt --ca ca.pem
 ```
 
 In stream mode over TCP or TLS, `send` reads and throws away whatever the server relays back, so the server never stalls, and it notices a server that hangs up straight away. It exits 1 if any event was skipped, including an unfinished one at the end of the input.
@@ -455,12 +465,12 @@ In stream mode over TCP or TLS, `send` reads and throws away whatever the server
 tessera listen [--from ENDPOINT] [--count N] [--raw]
 ```
 
-Prints one line per incoming message until Ctrl+C, or until `--count` messages have arrived:
+Prints one line per incoming message until Ctrl+C (or SIGTERM), or until `--count` messages have arrived:
 
 ```
 listening on mcast://239.2.3.1:6969 (Ctrl+C to stop)
 16:59:24Z  a-f-G-U-C  RAVEN-2  34.73040,-86.58610  ANDROID-RAVEN-2
-18:31:12Z  a-h-G-E-V  Vehicle 1  34.74110,-86.60120  marker-7f3a  "Two vehicles, heading west on the access road."
+18:31:12Z  a-h-G-E-V  Vehicle 1  34.74110,-86.60120  marker-7f3a  [stale]  "Two vehicles, heading west on the access road."
 ```
 
 The columns are the event's own `time` (not when it arrived), `type`, the callsign (`-` if none), lat/lon to five decimals, and the `uid`. After those come `[stale]` if `stale` has passed, the remarks in quotes, and `[invalid]` if the message failed validation. A message that isn't an event at all prints `unreadable message (N bytes)`, followed by its issues.
@@ -486,7 +496,8 @@ IPv6 addresses go in brackets when there's a port: `tcp://[::1]:8087`.
 |---|---|---|
 | `--iface IP` | multicast | Local IPv4 address to send and join on, when the machine has more than one network |
 | `--cert PEM` `--key PEM` | tls | Client certificate and private key |
-| `--key-password PW` | tls | Password for an encrypted key. TAK Server's default is `atakatak`. |
+| `--key-password-file PATH` | tls | Password for an encrypted key, read from the first line of `PATH`. The `TESSERA_KEY_PASSWORD` environment variable works too. |
+| `--key-password PW` | tls | The same password on the command line, where other users can see it with `ps` and it lands in shell history. Prefer the file or the variable. |
 | `--ca PEM` | tls | CA to trust for the server's certificate |
 | `--no-verify-hostname` | tls | Check the certificate chain but not the server's name |
 
@@ -496,7 +507,7 @@ IPv6 addresses go in brackets when there's a port: `tcp://[::1]:8087`.
 |---|---|
 | `0` | Valid, sent, or listened without error |
 | `1` | An invalid message, a network or file error, or `send --stream` skipped an event |
-| `2` | A usage error: no command, an unknown command, a missing or bad option value, or an unreadable endpoint |
+| `2` | A usage error: no command, an unknown command, an unknown option or one the command doesn't take, a missing or bad option value, or an unreadable endpoint |
 
 Results go to **stdout**: `validate`'s verdict and `--pretty` XML, and `listen`'s lines. Issues, progress (`sent 354 bytes to …`, `listening on …`) and errors go to **stderr**. So `tessera listen > log.txt` records only messages, and `tessera validate --pretty in.xml > clean.xml` writes only XML.
 
@@ -512,23 +523,31 @@ Plain TCP:
 tessera listen --from tcp://tak.example.org
 ```
 
-TLS uses the client certificate from your TAK Server's data package. Convert the `.p12` files to PEM first:
+TLS uses the client certificate from your TAK Server's data package. Convert the `.p12` files to PEM first. TAK's `.p12` files use old encryption that OpenSSL 3 refuses without `-legacy` (`unsupported ... RC2-40-CBC`). Leave `-legacy` out on OpenSSL 1.1.
 
 ```bash
-openssl pkcs12 -in user.p12 -out user.pem -clcerts -nokeys
+openssl pkcs12 -legacy -in user.p12 -out user.pem -clcerts -nokeys
 ```
 
 ```bash
-openssl pkcs12 -in user.p12 -out user.key -nocerts
+openssl pkcs12 -legacy -in user.p12 -out user.key -nocerts
 ```
 
 ```bash
-openssl pkcs12 -in truststore-root.p12 -out ca.pem -nokeys
+openssl pkcs12 -legacy -in truststore-root.p12 -out ca.pem -nokeys
+```
+
+Each command first asks for the `.p12` password (TAK Server's default is `atakatak`). The key conversion then asks for a new PEM pass phrase and encrypts `user.key` with it. Give tessera that pass phrase, not the `.p12` password, unless you typed the same one. Put it in a file only you can read (this prompts for it, so it stays out of shell history):
+
+```bash
+(umask 077 && read -rsp 'PEM pass phrase: ' pw && printf '%s\n' "$pw" > key-password.txt)
 ```
 
 ```bash
-tessera send --to tls://tak.example.org --cert user.pem --key user.key --key-password atakatak --ca ca.pem --lat 34.73 --lon -86.58 --callsign RAVEN-2
+tessera send --to tls://tak.example.org --cert user.pem --key user.key --key-password-file key-password.txt --ca ca.pem --lat 34.73 --lon -86.58 --callsign RAVEN-2
 ```
+
+`TESSERA_KEY_PASSWORD` does the same from the environment. A wrong or missing pass phrase fails with `can't load private key 'user.key': ... bad decrypt`.
 
 If the server's certificate doesn't name the host you connect to, add `--no-verify-hostname`. The certificate chain is still checked.
 
@@ -551,7 +570,9 @@ takserver/setup.sh
 takserver/start.sh
 ```
 
-You need git, Java 17, PostgreSQL 16 with PostGIS, and sudo for the database role. `setup.sh` clones and builds the server, creates its database, and makes a CA, a server certificate, and client certificates for RAVEN-2, RAVEN-3, TABLET and admin with TAK Server's own scripts. `start.sh` starts the config, messaging and API services and writes their logs to `build-takserver/run/`. The admin UI is at `https://localhost:8443`.
+You need git, Java 17, PostgreSQL 16 with PostGIS, and sudo for the database role. `setup.sh` clones and builds the server, creates its database, and makes a CA, a server certificate, and client certificates for RAVEN-2, RAVEN-3, TABLET and admin with TAK Server's own scripts. `start.sh` starts the config, messaging and API services, writes their logs to `build-takserver/run/`, and then gives the admin certificate the admin role with [`takserver/make-admin.sh`](takserver/make-admin.sh) (run it again by hand if `start.sh` says it timed out). To open the admin UI at `https://localhost:8443`, import `build-takserver/run/certs/files/admin.p12` into the browser with the password `atakatak`. The file uses legacy ciphers; [takserver/README.md](takserver/README.md) shows how to convert it if the browser refuses it.
+
+The database role `martiuser` is not a superuser, and its password is random, made by `setup.sh` and kept only in `build-takserver/run/CoreConfig.xml`.
 
 Certificates end up in `build-takserver/run/certs/files/`, which git ignores. The build problems hit on the way (Maven Central rate limits, release tagging, locale, admin UI lint, PostGIS) and their fixes are in [takserver/README.md](takserver/README.md).
 
@@ -616,15 +637,16 @@ Any static host works too. Serve `site/` as it is, with `.wasm` files as `applic
 ctest --test-dir build --output-on-failure
 ```
 
-36 Catch2 test cases, in five files:
+56 tests: 55 Catch2 test cases with 301 assertions, in five files, plus a command-line script:
 
 | File | Cases | Covers |
 |---|---|---|
-| [`test_time.cpp`](tests/test_time.cpp) | 4 | `Z` times with and without fractions, numeric offsets, times CoT doesn't allow, formatting and round trips |
-| [`test_parse.cpp`](tests/test_parse.cpp) | 12 | A real ATAK report, unknown elements and attributes kept, malformed XML, non-events, missing attributes, `nan`/`inf`, DOCTYPE entities not expanded, second roots, repeated attributes, forbidden control characters |
-| [`test_validate.cpp`](tests/test_validate.cpp) | 7 | A fresh report is valid, the broken fixture reports each problem, type grammar, affiliation and dimension warnings, ranges, time order, detail checks |
-| [`test_write.cpp`](tests/test_write.cpp) | 5 | Fixtures survive parse → write → parse unchanged, compact single-line output, escaping, no empty `<detail>`, no invented attributes |
-| [`test_net.cpp`](tests/test_net.cpp) | 8 | Endpoint parsing, stream framing (fed one byte at a time, `</event>` hidden in CDATA and comments, oversized and junk input), a TCP server that splits a message across reads, multicast loopback on a private group |
+| [`test_time.cpp`](tests/test_time.cpp) | 5 | `Z` times with and without fractions, numeric offsets, times CoT doesn't allow, offsets that leave years 0000..9999, formatting and round trips |
+| [`test_parse.cpp`](tests/test_parse.cpp) | 16 | A real ATAK report, unknown elements and attributes kept (including `event`, `point` and `<detail>` attributes, an empty first `<detail>` and a second one), a warning for dropped nested markup, malformed XML, non-events, missing attributes, `nan`/`inf`/`+-5`, DOCTYPE entities not expanded, second roots, repeated attributes, forbidden control characters |
+| [`test_validate.cpp`](tests/test_validate.cpp) | 13 | A fresh report is valid, the broken fixture reports each problem, type grammar, affiliation and dimension warnings, ranges, time order, detail checks, absent callsign and course, forbidden control characters, out-of-range times, malformed extra fragments (including stray text), extra attributes and numbers that couldn't be written |
+| [`test_write.cpp`](tests/test_write.cpp) | 9 | Fixtures survive parse → write → parse unchanged, compact single-line output, escaping, no empty `<detail>`, no invented attributes on `__group`, `track` or `contact`, malformed extra fragments left out whole, unwritable times and control characters caught before writing |
+| [`test_net.cpp`](tests/test_net.cpp) | 12 | Endpoint parsing, stream framing (fed one byte at a time, `</event>` hidden in CDATA and comments, oversized and junk input, `<event` inside comments and CDATA, a dropped event that never closes), a TCP server that splits a message across reads, multicast loopback on a private group |
+| [`cli_test.sh`](tests/cli_test.sh) | 1 | Unknown and incomplete options are usage errors, and `send` and `listen` exit promptly on Ctrl+C and SIGTERM |
 
 **CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs on every push and pull request:
 - GCC with `-Werror`.
@@ -735,7 +757,7 @@ CMake didn't find OpenSSL, and warned about it during configure. Install it (`li
 |---|---|
 | `TLS handshake with … failed: IP address mismatch` (or a host name mismatch) | The server's certificate doesn't name the host you used. Connect by the name on the certificate, or add `--no-verify-hostname`. |
 | `TLS read failed: … certificate required` | The server wants a client certificate. Pass `--cert` and `--key`. |
-| `can't load private key 'user.key': … bad decrypt` | Wrong `--key-password` |
+| `can't load private key 'user.key': … bad decrypt` | Wrong or missing key password (`--key-password-file`, `TESSERA_KEY_PASSWORD` or `--key-password`) |
 | `can't connect to …: Connection refused` | Nothing is listening on that host and port |
 | `connection closed by server` | The server hung up. Check its log. TAK Server closes connections from certificates it doesn't trust. |
 

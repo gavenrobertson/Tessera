@@ -64,8 +64,16 @@ public:
     [[nodiscard]] std::size_t buffered() const { return buf_.size(); }
 
 private:
+    bool skip_dropped();
+
     std::string buf_;
     std::size_t max_;
+    // Set while the rest of an oversized event (or comment, CDATA, PI) that
+    // was dropped is still arriving, so text inside it can't start a frame.
+    bool dropping_ = false;
+    int drop_depth_ = 0;          // <event> nesting inside the dropped part
+    std::string drop_close_;      // end marker of the comment/CDATA/PI we're in
+    std::size_t drop_skipped_ = 0;  // bytes thrown away since the drop began
 };
 
 }  // namespace tessera::net

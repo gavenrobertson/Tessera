@@ -3,6 +3,7 @@
 #include <pugixml.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <array>
 #include <charconv>
 #include <cmath>
@@ -32,7 +33,11 @@ std::string_view trim(std::string_view s) {
 
 std::optional<double> to_double(std::string_view text) {
     text = trim(text);
-    if (!text.empty() && text.front() == '+') text.remove_prefix(1);
+    if (!text.empty() && text.front() == '+') {
+        text.remove_prefix(1);
+        // from_chars takes its own '-', which would let "+-5" through.
+        if (!text.empty() && (text.front() == '-' || text.front() == '+')) return std::nullopt;
+    }
     double value = 0.0;
     const auto* end = text.data() + text.size();
     const auto [ptr, ec] = std::from_chars(text.data(), end, value);
@@ -108,9 +113,38 @@ public:
         return fallback.value_or(0.0);
     }
 
+    // Reads a number that may be absent. Missing gives a warning and no
+    // value, so nothing is invented when the event is written back.
+    std::optional<double> optional_number(pugi::xml_node node, const char* name) {
+        const auto attr = node.attribute(name);
+        if (!attr) {
+            warning(name, std::format("<{}> has no '{}'; leaving it unknown", node.name(), name));
+            return std::nullopt;
+        }
+        if (auto v = to_double(attr.value())) return v;
+        error(name, std::format("'{}' in {}.{} is not a number", attr.value(), node.name(), name));
+        return std::nullopt;
+    }
+
+    // Warns when a modelled element has child elements, which aren't kept.
+    void nested(pugi::xml_node node) {
+        for (const auto child : node.children()) {
+            if (child.type() == pugi::node_element) {
+                warning(node.name(), std::format("<{}> has child elements; they are not kept", node.name()));
+                return;
+            }
+        }
+    }
+
 private:
     std::vector<Issue>& issues_;
 };
+
+std::string raw_xml(pugi::xml_node node) {
+    StringWriter w;
+    node.print(w, "", pugi::format_raw);
+    return std::move(w.out);
+}
 
 std::vector<Attribute> other_attributes(pugi::xml_node node, std::initializer_list<std::string_view> modelled) {
     std::vector<Attribute> out;
@@ -132,42 +166,69 @@ void set_if(pugi::xml_node node, const char* name, const std::string& value, boo
 
 Detail read_detail(pugi::xml_node node, Reader& r) {
     Detail d;
+    d.other = other_attributes(node, {});
     for (const auto child : node.children()) {
         if (child.type() != pugi::node_element) continue;
         const std::string_view name = child.name();
         if (name == "contact" && !d.contact) {
-            Contact c{child.attribute("callsign").value(), std::nullopt, other_attributes(child, {"callsign", "endpoint"})};
+            Contact c{std::nullopt, std::nullopt, other_attributes(child, {"callsign", "endpoint"})};
+            if (const auto cs = child.attribute("callsign")) c.callsign = cs.value();
             if (const auto ep = child.attribute("endpoint")) c.endpoint = ep.value();
+            r.nested(child);
             d.contact = std::move(c);
         } else if (name == "__group" && !d.group) {
             d.group = Group{child.attribute("name").value(), child.attribute("role").value(),
                             other_attributes(child, {"name", "role"})};
+            r.nested(child);
         } else if (name == "track" && !d.track) {
-            d.track = Track{r.number(child, "course", 0.0), r.number(child, "speed", 0.0),
+            d.track = Track{r.optional_number(child, "course"), r.optional_number(child, "speed"),
                             other_attributes(child, {"course", "speed"})};
+            r.nested(child);
         } else if (name == "remarks" && !d.remarks) {
             Remarks rem;
             for (const auto part : child.children()) {
                 if (part.type() == pugi::node_pcdata || part.type() == pugi::node_cdata) rem.text += part.value();
             }
             rem.other = other_attributes(child, {});
+            r.nested(child);
             d.remarks = std::move(rem);
         } else {
-            StringWriter w;
-            child.print(w, "", pugi::format_raw);
-            d.extra.push_back(std::move(w.out));
+            d.extra.push_back(raw_xml(child));
         }
     }
     return d;
 }
 
-void write_detail(pugi::xml_node event, const Detail& d) {
-    const bool empty = !d.contact && !d.group && !d.track && !d.remarks && d.extra.empty();
-    if (empty) return;
+std::optional<std::string> fragment_problem(const std::string& raw, pugi::xml_document& scratch);
+
+// Appends a raw fragment only if it is well-formed and passes the same
+// checks parse() applies; otherwise leaves it out entirely, so a broken
+// fragment can't be half-written. validate() reports such fragments.
+void append_fragment(pugi::xml_node parent, const std::string& raw) {
+    pugi::xml_document scratch;
+    if (fragment_problem(raw, scratch)) return;
+    for (const auto child : scratch.children()) parent.append_copy(child);
+}
+
+// True if a raw fragment's first element is <detail>.
+bool is_detail_fragment(std::string_view raw) {
+    const auto at = raw.find_first_not_of(" \t\r\n");
+    if (at == std::string_view::npos || !raw.substr(at).starts_with("<detail")) return false;
+    const auto next = at + 7;
+    return next < raw.size() && (raw[next] == '>' || raw[next] == '/' || raw[next] == ' ' || raw[next] == '\t' ||
+                                 raw[next] == '\r' || raw[next] == '\n');
+}
+
+// `force` writes an empty <detail/>: when Event::extra holds another
+// <detail>, it must stay second, or re-parsing would promote it to first.
+void write_detail(pugi::xml_node event, const Detail& d, bool force) {
+    const bool empty = !d.contact && !d.group && !d.track && !d.remarks && d.extra.empty() && d.other.empty();
+    if (empty && !force) return;
     auto node = event.append_child("detail");
+    write_attributes(node, d.other);
     if (d.contact) {
         auto c = node.append_child("contact");
-        c.append_attribute("callsign") = d.contact->callsign.c_str();
+        if (d.contact->callsign) c.append_attribute("callsign") = d.contact->callsign->c_str();
         if (d.contact->endpoint) c.append_attribute("endpoint") = d.contact->endpoint->c_str();
         write_attributes(c, d.contact->other);
     }
@@ -179,8 +240,8 @@ void write_detail(pugi::xml_node event, const Detail& d) {
     }
     if (d.track) {
         auto t = node.append_child("track");
-        t.append_attribute("course") = from_double(d.track->course).c_str();
-        t.append_attribute("speed") = from_double(d.track->speed).c_str();
+        if (d.track->course) t.append_attribute("course") = from_double(*d.track->course).c_str();
+        if (d.track->speed) t.append_attribute("speed") = from_double(*d.track->speed).c_str();
         write_attributes(t, d.track->other);
     }
     if (d.remarks) {
@@ -188,11 +249,7 @@ void write_detail(pugi::xml_node event, const Detail& d) {
         write_attributes(rem, d.remarks->other);
         if (!d.remarks->text.empty()) rem.text() = d.remarks->text.c_str();
     }
-    for (const auto& raw : d.extra) {
-        // A fragment that doesn't parse is dropped rather than corrupting
-        // the whole message.
-        (void)node.append_buffer(raw.data(), raw.size());
-    }
+    for (const auto& raw : d.extra) append_fragment(node, raw);
 }
 
 // XML 1.0 allows tab, newline and carriage return, but no other C0 control
@@ -204,17 +261,11 @@ bool has_forbidden_control(std::string_view s) {
     });
 }
 
-// Checks the whole document for things pugixml accepts but other XML
-// parsers (including TAK Server's) reject. Returns a message, or nothing.
-std::optional<std::string> document_problem(const pugi::xml_document& doc) {
-    int roots = 0;
-    for (const auto n : doc.children()) {
-        if (n.type() == pugi::node_element) ++roots;
-        if (n.type() == pugi::node_pcdata || n.type() == pugi::node_cdata) return "text outside the root element";
-    }
-    if (roots > 1) return "more than one root element";
-
-    std::vector<pugi::xml_node> stack{doc.document_element()};
+// Checks an element and everything under it for things pugixml accepts but
+// other XML parsers (including TAK Server's) reject. Returns a message, or
+// nothing.
+std::optional<std::string> element_problem(pugi::xml_node root) {
+    std::vector<pugi::xml_node> stack{root};
     std::vector<std::string_view> names;
     while (!stack.empty()) {
         const auto node = stack.back();
@@ -239,6 +290,45 @@ std::optional<std::string> document_problem(const pugi::xml_document& doc) {
     }
     return std::nullopt;
 }
+
+// The same checks for a whole document, which must also have a single root.
+std::optional<std::string> document_problem(const pugi::xml_document& doc) {
+    int roots = 0;
+    for (const auto n : doc.children()) {
+        if (n.type() == pugi::node_element) ++roots;
+        if (n.type() == pugi::node_pcdata || n.type() == pugi::node_cdata) return "text outside the root element";
+    }
+    if (roots > 1) return "more than one root element";
+    return element_problem(doc.document_element());
+}
+
+// Checks a raw fragment from Detail::extra or Event::extra: well-formed,
+// only elements at the top level, and no problem parse() would reject.
+std::optional<std::string> fragment_problem(const std::string& raw, pugi::xml_document& scratch) {
+    // parse_fragment keeps top-level text, so it can be reported rather than dropped.
+    const auto loaded = scratch.load_buffer(raw.data(), raw.size(), pugi::parse_default | pugi::parse_fragment,
+                                            pugi::encoding_utf8);
+    if (!loaded) return std::format("is not well-formed XML ({})", loaded.description());
+    for (const auto n : scratch.children()) {
+        if (n.type() != pugi::node_element) return std::string("has content outside an element");
+        if (auto problem = element_problem(n)) return "has " + *problem;
+    }
+    return std::nullopt;
+}
+
+// A conservative XML 1.0 Name check: ASCII name characters, plus any byte
+// of a multi-byte UTF-8 sequence (which covers the non-ASCII name ranges).
+bool is_xml_name(std::string_view n) {
+    if (n.empty()) return false;
+    const auto start = [](unsigned char c) { return std::isalpha(c) || c == '_' || c == ':' || c >= 0x80; };
+    const auto rest = [&](unsigned char c) { return start(c) || std::isdigit(c) || c == '-' || c == '.'; };
+    if (!start(static_cast<unsigned char>(n.front()))) return false;
+    return std::all_of(n.begin() + 1, n.end(), [&](char c) { return rest(static_cast<unsigned char>(c)); });
+}
+
+// The years format_time can write as four digits.
+constexpr TimePoint earliest_time{sys_days{year{0} / January / 1}};
+constexpr TimePoint latest_time{sys_days{year{9999} / December / 31} + days{1} - milliseconds{1}};
 
 // Second-letter affiliation and third-letter battle dimension of an "a-" atom.
 constexpr std::string_view affiliations = "pufanshjkox";
@@ -309,7 +399,11 @@ std::optional<TimePoint> parse_time(std::string_view s) {
 
     const year_month_day ymd{year{Y}, month{static_cast<unsigned>(M)}, day{static_cast<unsigned>(D)}};
     if (!ymd.ok()) return std::nullopt;
-    return sys_days{ymd} + hours{h} + minutes{m} + seconds{sec} + milliseconds{ms} - offset;
+    const TimePoint tp = sys_days{ymd} + hours{h} + minutes{m} + seconds{sec} + milliseconds{ms} - offset;
+    // An offset can push 9999-12-31 or 0000-01-01 into a year format_time
+    // can't write, so the relayed message would no longer parse.
+    if (tp < earliest_time || tp > latest_time) return std::nullopt;
+    return tp;
 }
 
 std::string format_time(TimePoint tp) {
@@ -354,17 +448,27 @@ ParseResult parse(std::string_view xml) {
     e.time = r.time(ev, "time");
     e.start = r.time(ev, "start");
     e.stale = r.time(ev, "stale");
+    e.other = other_attributes(ev, {"version", "uid", "type", "how", "time", "start", "stale"});
 
-    if (const auto pt = ev.child("point")) {
+    const auto pt = ev.child("point");
+    if (pt) {
         e.point.lat = r.number(pt, "lat");
         e.point.lon = r.number(pt, "lon");
         e.point.hae = r.number(pt, "hae", unknown);
         e.point.ce = r.number(pt, "ce", unknown);
         e.point.le = r.number(pt, "le", unknown);
+        e.point.other = other_attributes(pt, {"lat", "lon", "hae", "ce", "le"});
+        r.nested(pt);
     } else {
         r.error("point", "<event> has no <point> element");
     }
-    if (const auto d = ev.child("detail")) e.detail = read_detail(d, r);
+    const auto d = ev.child("detail");
+    if (d) e.detail = read_detail(d, r);
+
+    // Anything else under <event>, such as a second <detail>, is kept as is.
+    for (const auto child : ev.children()) {
+        if (child.type() == pugi::node_element && child != pt && child != d) e.extra.push_back(raw_xml(child));
+    }
 
     // Validate the model too, skipping fields the parser already reported.
     for (auto& issue : validate(e)) {
@@ -402,8 +506,15 @@ std::vector<Issue> validate(const Event& e) {
     if (!(p.lat >= -90.0 && p.lat <= 90.0)) r.error("lat", std::format("lat {} is outside -90..90", p.lat));
     if (!(p.lon >= -180.0 && p.lon <= 180.0)) r.error("lon", std::format("lon {} is outside -180..180", p.lon));
     if (!std::isfinite(p.hae)) r.error("hae", "hae is not a finite number");
-    if (!(p.ce >= 0.0)) r.error("ce", std::format("ce {} must be zero or more", p.ce));
-    if (!(p.le >= 0.0)) r.error("le", std::format("le {} must be zero or more", p.le));
+    // Non-finite values would be written as "inf" or "nan", which parse() rejects.
+    if (!(std::isfinite(p.ce) && p.ce >= 0.0)) r.error("ce", std::format("ce {} must be a finite number, zero or more", p.ce));
+    if (!(std::isfinite(p.le) && p.le >= 0.0)) r.error("le", std::format("le {} must be a finite number, zero or more", p.le));
+
+    for (const auto& [field, tp] : {std::pair{"time", e.time}, std::pair{"start", e.start}, std::pair{"stale", e.stale}}) {
+        if (tp < earliest_time || tp > latest_time) {
+            r.error(field, std::format("{} is outside the years 0000..9999", field));
+        }
+    }
 
     if (e.stale <= e.start) {
         r.error("stale", std::format("stale {} is not after start {}", format_time(e.stale), format_time(e.start)));
@@ -412,15 +523,81 @@ std::vector<Issue> validate(const Event& e) {
         r.warning("start", std::format("start {} is before time {}", format_time(e.start), format_time(e.time)));
     }
 
-    if (e.detail.contact && e.detail.contact->callsign.empty()) {
-        r.warning("callsign", "<contact> has an empty callsign");
+    if (const auto& c = e.detail.contact) {
+        if (!c->callsign) {
+            r.warning("callsign", "<contact> has no callsign");
+        } else if (c->callsign->empty()) {
+            r.warning("callsign", "<contact> has an empty callsign");
+        }
     }
     if (const auto& t = e.detail.track) {
-        if (!(t->course >= 0.0 && t->course < 360.0)) {
-            r.warning("course", std::format("course {} is outside 0..360", t->course));
+        if (t->course && !std::isfinite(*t->course)) {
+            r.error("course", "course is not a finite number");
+        } else if (t->course && !(*t->course >= 0.0 && *t->course < 360.0)) {
+            r.warning("course", std::format("course {} is outside 0..360", *t->course));
         }
-        if (!(t->speed >= 0.0)) r.warning("speed", std::format("speed {} is negative", t->speed));
+        if (t->speed && !std::isfinite(*t->speed)) {
+            r.error("speed", "speed is not a finite number");
+        } else if (t->speed && !(*t->speed >= 0.0)) {
+            r.warning("speed", std::format("speed {} is negative", *t->speed));
+        }
     }
+
+    // Strings pugixml would write as a character reference that XML 1.0,
+    // and so parse() and TAK Server, reject.
+    const auto text = [&](std::string_view field, std::string_view value) {
+        if (has_forbidden_control(value)) {
+            r.error(std::string(field), std::format("{} has a control character XML doesn't allow", field));
+        }
+    };
+    // Extra attributes must be writable: a valid XML name, not repeated, and
+    // not one the element already writes itself.
+    const auto others = [&](std::string_view element, const std::vector<Attribute>& attrs,
+                            std::initializer_list<std::string_view> modelled) {
+        for (std::size_t i = 0; i < attrs.size(); ++i) {
+            const auto& a = attrs[i];
+            const bool repeated = std::any_of(attrs.begin(), attrs.begin() + static_cast<std::ptrdiff_t>(i),
+                                              [&](const Attribute& b) { return b.name == a.name; });
+            if (!is_xml_name(a.name)) {
+                r.error("other", std::format("<{}> has an extra attribute whose name isn't a valid XML name", element));
+            } else if (repeated || std::find(modelled.begin(), modelled.end(), a.name) != modelled.end()) {
+                r.error(a.name, std::format("<{}> would have the attribute '{}' twice", element, a.name));
+            }
+            text(a.name, a.value);
+        }
+    };
+    text("version", e.version);
+    text("uid", e.uid);
+    others("event", e.other, {"version", "uid", "type", "how", "time", "start", "stale"});
+    others("point", e.point.other, {"lat", "lon", "hae", "ce", "le"});
+    if (const auto& c = e.detail.contact) {
+        if (c->callsign) text("callsign", *c->callsign);
+        if (c->endpoint) text("endpoint", *c->endpoint);
+        others("contact", c->other, {"callsign", "endpoint"});
+    }
+    if (const auto& g = e.detail.group) {
+        text("group", g->name);
+        text("group", g->role);
+        others("__group", g->other, {"name", "role"});
+    }
+    if (const auto& t = e.detail.track) others("track", t->other, {"course", "speed"});
+    others("detail", e.detail.other, {});
+    if (const auto& rem = e.detail.remarks) {
+        text("remarks", rem->text);
+        others("remarks", rem->other, {});
+    }
+
+    // Raw fragments must be well-formed, or to_xml leaves them out.
+    const auto fragments = [&](std::string_view where, const std::vector<std::string>& raws) {
+        for (std::size_t i = 0; i < raws.size(); ++i) {
+            pugi::xml_document scratch;
+            if (const auto problem = fragment_problem(raws[i], scratch)) {
+                r.error("extra", std::format("{}.extra[{}] {}; it is left out of the XML", where, i, *problem));
+            }
+        }
+    };
+    fragments("detail", e.detail.extra);
+    fragments("event", e.extra);
     return out;
 }
 
@@ -439,6 +616,7 @@ std::string to_xml(const Event& e, bool pretty) {
     ev.append_attribute("time") = format_time(e.time).c_str();
     ev.append_attribute("start") = format_time(e.start).c_str();
     ev.append_attribute("stale") = format_time(e.stale).c_str();
+    write_attributes(ev, e.other);
 
     auto pt = ev.append_child("point");
     pt.append_attribute("lat") = from_double(e.point.lat).c_str();
@@ -446,8 +624,10 @@ std::string to_xml(const Event& e, bool pretty) {
     pt.append_attribute("hae") = from_double(e.point.hae).c_str();
     pt.append_attribute("ce") = from_double(e.point.ce).c_str();
     pt.append_attribute("le") = from_double(e.point.le).c_str();
+    write_attributes(pt, e.point.other);
 
-    write_detail(ev, e.detail);
+    write_detail(ev, e.detail, std::any_of(e.extra.begin(), e.extra.end(), is_detail_fragment));
+    for (const auto& raw : e.extra) append_fragment(ev, raw);
 
     StringWriter w;
     doc.save(w, "  ", pretty ? pugi::format_indent : pugi::format_raw, pugi::encoding_utf8);

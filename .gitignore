@@ -4,3 +4,6 @@ screenshots/
 build*/
 .cache/
 __pycache__/
+
+# Agent worktrees
+.claude/worktrees/

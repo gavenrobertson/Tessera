@@ -19,8 +19,23 @@ option(TESSERA_FUZZ "Build the libFuzzer parser target (Clang only)" OFF)
 
 include(FetchContent)
 
+# Fuzz build: every target below, including the fetched pugixml, gets coverage
+# instrumentation and ASan/UBSan, so libFuzzer sees edges inside the parser and
+# memory errors there are caught. Only fuzz_parse links the libFuzzer runtime.
+if(TESSERA_FUZZ)
+  if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    message(FATAL_ERROR "TESSERA_FUZZ needs Clang (set CXX=clang++)")
+  endif()
+  add_compile_options(-fsanitize=fuzzer-no-link,address,undefined
+                      -fno-sanitize-recover=undefined -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=address,undefined)
+endif()
+
 # pugixml: use an installed copy if there is one, otherwise fetch it.
-find_package(pugixml 1.11 CONFIG QUIET)
+# The fuzz build always fetches it, since an installed copy isn't instrumented.
+if(NOT TESSERA_FUZZ)
+  find_package(pugixml 1.11 CONFIG QUIET)
+endif()
 if(NOT pugixml_FOUND)
   FetchContent_Declare(pugixml
     GIT_REPOSITORY https://github.com/zeux/pugixml.git
@@ -78,8 +93,8 @@ endif()
 
 if(TESSERA_FUZZ)
   add_executable(fuzz_parse tests/fuzz_parse.cpp)
-  target_compile_options(fuzz_parse PRIVATE -fsanitize=fuzzer,address,undefined)
-  target_link_options(fuzz_parse PRIVATE -fsanitize=fuzzer,address,undefined)
+  target_compile_options(fuzz_parse PRIVATE -fsanitize=fuzzer)
+  target_link_options(fuzz_parse PRIVATE -fsanitize=fuzzer)
   target_link_libraries(fuzz_parse PRIVATE tessera)
 endif()
 

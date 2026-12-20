@@ -1,6 +1,8 @@
 #!/bin/sh
 # Scan source files for AI-generated design tells.
 # Usage: sh scripts/slop-scan.sh [folder]   (default: src)
+# If the folder holds no web files (in this repo src/ is C++ only) and site/
+# does, site/ is scanned instead, so the check never passes by scanning nothing.
 #
 # Two tiers, matching docs/DESIGN.md:
 #   DEFAULT  - allowed if DESIGN.md names it under "### Chosen on purpose"
@@ -31,6 +33,22 @@ fi
 
 INCLUDE='--include=*.html --include=*.htm --include=*.css --include=*.scss --include=*.js --include=*.jsx --include=*.ts --include=*.tsx --include=*.vue --include=*.svelte --include=*.astro --include=*.md --include=*.mdx --include=*.njk --include=*.liquid --include=*.php'
 EXCLUDE='--exclude-dir=node_modules --exclude-dir=dist --exclude-dir=build --exclude-dir=.next --exclude-dir=.astro --exclude-dir=.git'
+
+# True if folder $1 holds at least one file the scan reads.
+has_web_files() {
+  # shellcheck disable=SC2086
+  grep -rlE '' $INCLUDE $EXCLUDE -- "$1" 2>/dev/null | head -n 1 | grep -q .
+}
+
+if ! has_web_files "$DIR"; then
+  if [ "$DIR" != "site" ] && [ -d site ] && has_web_files site; then
+    echo "slop-scan: '$DIR' has no web files; scanning 'site' instead."
+    DIR=site
+  else
+    echo "slop-scan: '$DIR' has no files to scan (html, css, js, md...). Pass the folder that holds the site." >&2
+    exit 2
+  fi
+fi
 
 hits=0
 justified=""

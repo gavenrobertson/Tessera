@@ -5,7 +5,7 @@ Pages pull their copy from here.
 ## Voice
 - **Sounds like:** an engineer's design notes. It says what was done, what was measured and what was left out.
 - **Doesn't sound like:** a defense contractor brochure or a SaaS landing page.
-- Specific nouns and numbers: "36 test cases", "239.2.3.1:6969", "10 bugs, 10 fixed".
+- Specific nouns and numbers: "55 test cases", "239.2.3.1:6969", "10 bugs, 10 fixed".
 - Short sentences. Contractions are fine. Name what's missing as plainly as what's there.
 - Every headline follows the one idea: messages get checked before anyone trusts them.
 
@@ -19,7 +19,7 @@ elevate · seamless · unleash · supercharge · journey · empower · boost · 
 | What | C++20 library to parse, validate and write CoT XML, plus `tessera` CLI | README |
 | Transports | UDP multicast (239.2.3.1:6969), TAK Server TCP (8087), TLS with client certs (8089) | `src/net.cpp` |
 | Dependencies | pugixml; OpenSSL optional; Catch2 for tests | `CMakeLists.txt` |
-| Tests | 36 test cases, 179 assertions | `ctest`, Dec 2026 |
+| Tests | 56 tests: 55 test cases with 301 assertions, plus a CLI script | `ctest`, Dec 2026 |
 | CI | GCC `-Werror`; Clang ASan + UBSan; libFuzzer 120 s | `.github/workflows/ci.yml` |
 | Review | Independent review found 10 issues; all fixed | README "Review fixes" |
 | Platforms | Linux and macOS (built and tested on Linux) | README |
@@ -56,6 +56,7 @@ elevate · seamless · unleash · supercharge · journey · empower · boost · 
 - **Eighth option:** Write your own. It turns the message into an editor and checks every edit in the browser.
 - **Write-your-own note:** This one runs in your browser: the same C++ parser, compiled to WebAssembly (121 KB gzipped).
 - **Loading state:** Loading the parser…
+- **Load failure:** Not loaded / Couldn't load the WebAssembly parser. The other options still show captured output.
 - **Editor label:** Your message
 - Option labels and outputs live in `site/demo/capture.py`, which writes `site/demo/data.js`.
 

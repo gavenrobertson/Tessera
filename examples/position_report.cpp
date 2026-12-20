@@ -16,5 +16,5 @@ int main() {
 
     const auto parsed = cot::parse(xml);
     if (!parsed.ok()) return 1;
-    std::cout << "callsign: " << parsed.event->detail.contact->callsign << '\n';
+    std::cout << "callsign: " << parsed.event->detail.contact->callsign.value_or("") << '\n';
 }

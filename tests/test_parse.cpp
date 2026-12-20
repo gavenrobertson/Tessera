@@ -128,3 +128,61 @@ TEST_CASE("rejects control characters XML forbids") {
     CHECK_FALSE(parse(valid_event + "<detail><contact callsign='a&#1;b'/></detail></event>").ok());
     CHECK(parse(valid_event + "<detail><remarks>line one&#10;line two&#9;tabbed</remarks></detail></event>").ok());
 }
+
+TEST_CASE("keeps event and point attributes, a second detail and other event children") {
+    const auto r = parse(R"(<event version="2.0" uid="u" type="a-f-G" how="m-g" access="Undefined" qos="1-r-c")"
+                         R"( time="2026-12-15T18:30:00Z" start="2026-12-15T18:30:00Z" stale="2026-12-15T18:31:00Z">)"
+                         R"(<point lat="1" lon="2" hae="0" ce="1" le="1" extra="x"/>)"
+                         R"(<detail><contact callsign="A"/></detail><detail><remarks>hi</remarks></detail>)"
+                         R"(<signature v="1"/></event>)");
+    REQUIRE(r.ok());
+    const auto& e = *r.event;
+    CHECK(e.other == std::vector<Attribute>{{"access", "Undefined"}, {"qos", "1-r-c"}});
+    CHECK(e.point.other == std::vector<Attribute>{{"extra", "x"}});
+    CHECK(e.detail.contact->callsign == "A");
+    REQUIRE(e.extra.size() == 2);
+    CHECK(e.extra[0] == "<detail><remarks>hi</remarks></detail>");
+    CHECK(e.extra[1] == R"(<signature v="1"/>)");
+
+    const auto xml = to_xml(e);
+    CHECK(xml.find(R"(access="Undefined" qos="1-r-c")") != std::string::npos);
+    CHECK(xml.find(R"(le="1" extra="x"/>)") != std::string::npos);
+    CHECK(xml.find("<detail><remarks>hi</remarks></detail>") != std::string::npos);
+    const auto again = parse(xml);
+    REQUIRE(again.ok());
+    CHECK(*again.event == e);
+}
+
+TEST_CASE("warns when markup nested in a modelled element is dropped") {
+    const auto r = parse(valid_event + "<detail><remarks>a<b>bold</b></remarks></detail></event>");
+    CHECK(r.ok());
+    CHECK(has_issue(r.issues, "remarks", Severity::warning));
+}
+
+TEST_CASE("a sign after a leading plus is not a number") {
+    const auto r = parse(R"(<event version="2.0" uid="u" type="a-f-G" how="m-g" time="2026-12-15T18:30:00Z")"
+                         R"( start="2026-12-15T18:30:00Z" stale="2026-12-15T18:31:00Z">)"
+                         R"(<point lat="+-5" lon="+2" hae="0" ce="0" le="0"/></event>)");
+    CHECK_FALSE(r.ok());
+    CHECK(has_issue(r.issues, "lat", Severity::error));
+    CHECK_FALSE(has_issue(r.issues, "lon", Severity::error));
+}
+
+TEST_CASE("an empty first detail and attributes on detail survive a round trip") {
+    const std::string head = R"(<event version="2.0" uid="u" type="a-f-G" how="m-g" time="2026-12-15T18:30:00Z")"
+                             R"( start="2026-12-15T18:30:00Z" stale="2026-12-15T18:31:00Z">)";
+    for (const std::string body : {R"(<point lat="1" lon="2" hae="0" ce="1" le="1"/><detail/><detail><foo/></detail>)",
+                                   R"(<detail/><x/><point lat="1" lon="2" hae="0" ce="1" le="1"/><detail><y/></detail>)",
+                                   R"(<point lat="1" lon="2" hae="0" ce="1" le="1"/><detail a="1"><foo/></detail>)"}) {
+        INFO(body);
+        const auto r = parse(head + body + "</event>");
+        REQUIRE(r.ok());
+        const auto again = parse(to_xml(*r.event));
+        REQUIRE(again.ok());
+        CHECK(*again.event == *r.event);
+    }
+    const auto r = parse(head + R"(<point lat="1" lon="2" hae="0" ce="1" le="1"/><detail a="1"/></event>)");
+    REQUIRE(r.ok());
+    CHECK(r.event->detail.other == std::vector<Attribute>{{"a", "1"}});
+    CHECK(to_xml(*r.event).find(R"(<detail a="1"/>)") != std::string::npos);
+}
