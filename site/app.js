@@ -28,12 +28,16 @@
   function readPoints(poly) {
     return poly.getAttribute("points").trim().split(/\s+/).map((p) => p.split(",").map(Number));
   }
+  // A new morph on the same polygon cancels the one still running.
   function morph(poly, target, ms = 520) {
+    const id = (poly._morph || 0) + 1;
+    poly._morph = id;
     const from = readPoints(poly);
     if (reduced) { poly.setAttribute("points", toPoints(target)); return Promise.resolve(); }
     return new Promise((resolve) => {
       const t0 = performance.now();
       const step = (now) => {
+        if (poly._morph !== id) { resolve(); return; }
         const t = Math.min(1, (now - t0) / ms);
         const k = ease(t);
         poly.setAttribute("points", toPoints(from.map((p, i) => [p[0] + (target[i][0] - p[0]) * k, p[1] + (target[i][1] - p[1]) * k])));
@@ -264,7 +268,9 @@
         if (me !== run) return;
         panel.classList.remove("checking");
         verdict.textContent = "Not loaded";
-        output.textContent = `${err.message}. The other options still show captured output.`;
+        output.textContent = "Couldn't load the WebAssembly parser. The other options still show captured output.";
+        console.error(err);
+        morph(poly, RECT, 300);
       }
     }
 
@@ -389,7 +395,7 @@
     span.className = "prompt";
     term.append(span);
     await type(span, "$ " + cmd, alive, 14);
-    term.append("\n");
+    if (alive()) term.append("\n");
   }
 
   function setupWire() {
@@ -490,6 +496,7 @@
     let run = 0;
     let paused = false;
     let follow = true; // the message panel follows the newest report until a unit is picked
+    let selected = null; // the unit whose message the panel shows
     let received = 0;
 
     function reset() {
@@ -509,6 +516,7 @@
       count.textContent = "0";
       msgBox.hidden = true;
       follow = true;
+      selected = null;
     }
 
     // One row per line, wrapped rows indented under their first line.
@@ -544,6 +552,7 @@
     function select(uid) {
       const u = units.get(uid);
       if (!u) return;
+      selected = uid;
       units.forEach((v, k) => v.el.setAttribute("aria-pressed", String(k === uid)));
       const m = u.last;
       msgBox.hidden = false;
@@ -591,7 +600,8 @@
       logLine(m.line, "");
       pinLog();
       count.textContent = String(++received);
-      if (follow) select(m.uid);
+      // Keep the panel current: the newest report, or the picked unit's latest.
+      if (follow || m.uid === selected) select(m.uid);
     }
 
     // The packet's trip: phone, then TAK Server, then the tablet.
@@ -703,6 +713,8 @@
   function setupTabs() {
     for (const bar of $$(".tabbar")) {
       const tabs = $$('[role="tab"]', bar);
+      // Every panel ships visible for readers without JS; show only the selected one.
+      for (const t of tabs) document.getElementById(t.getAttribute("aria-controls")).hidden = t.getAttribute("aria-selected") !== "true";
       const select = (tab, focus) => {
         for (const t of tabs) {
           const on = t === tab;
@@ -737,6 +749,16 @@
     }
   }
 
+  // Anchor jumps and focus scrolling clear the sticky header, however many lines it wraps to.
+  function setupHeaderOffset() {
+    const header = $(".site-header");
+    if (!header || !window.ResizeObserver) return;
+    new ResizeObserver(() => {
+      document.documentElement.style.setProperty("--header-h", header.offsetHeight + "px");
+    }).observe(header);
+  }
+
+  setupHeaderOffset();
   setupTabs();
   setupBreaker();
   setupCrosshair();

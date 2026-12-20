@@ -46,7 +46,9 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; scroll-padding-top: var(--space-6); }
+/* Clears the sticky header: app.js sets --header-h to its measured height.
+   Without JS, the fallback covers the two-line header on narrow screens. */
+html { -webkit-text-size-adjust: 100%; scroll-padding-top: calc(var(--header-h, calc(var(--space-7) + var(--space-1))) + var(--space-2)); }
 
 body {
   margin: 0;
@@ -221,6 +223,10 @@ p { margin: 0 0 var(--space-4); max-width: 66ch; }
 .tabs [role="tab"][aria-selected="true"] { border-color: var(--ink); background: var(--ink); color: var(--paper); text-decoration: none; }
 .tool { border: 0; background: none; color: var(--friend); font-family: var(--font-mono); font-size: 13px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.04em; padding: var(--space-2) 0; }
 .tool:hover { text-decoration: underline; }
+/* Without JS the tabs, Copy and Replay can't work: hide them and stack every panel. */
+html:not(.js) .tabbar { display: none; }
+html:not(.js) [role="tabpanel"] + [role="tabpanel"] { margin-top: var(--space-3); }
+html:not(.js) .code-body[data-label]::before { content: attr(data-label); display: block; margin-bottom: var(--space-2); font-family: var(--font-mono); font-size: 13px; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; color: var(--soft-on-ink); }
 
 /* ---------- On the wire ---------- */
 .wire { margin-top: var(--space-5); }
@@ -238,7 +244,7 @@ p { margin: 0 0 var(--space-4); max-width: 66ch; }
 .caption { font-size: 14px; color: var(--ink-soft); margin-top: var(--space-3); }
 
 /* ---------- Server side (in Live picture): TAK Server's own console ---------- */
-.server-side { margin-top: var(--space-6); border-top: 1px solid var(--ink-soft); padding-top: var(--space-4); }
+.server-side { margin-top: var(--space-6); border-top: 1px solid var(--ink-soft); padding-top: var(--space-4); padding-bottom: 0; border-bottom: 0; }
 .server-side-h { margin: 0; }
 .server-side > p { max-width: 62ch; margin: var(--space-3) 0 0; }
 .shots { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); margin-top: var(--space-5); align-items: start; }
