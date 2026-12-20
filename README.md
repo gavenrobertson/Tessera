@@ -425,7 +425,7 @@ tessera send --lat 34.7304 --lon -86.5861 --callsign RAVEN-2 --count 10
 | `--count N` | `1` | Up to 1,000,000 |
 | `--interval SECONDS` | `5` | 0 to 86400; fractions allowed |
 
-Every send gets fresh `time`, `start` and `stale` values. The message is validated before the connection opens, so a bad value fails fast without sending anything:
+Every send of a built report gets fresh `time`, `start` and `stale` values. The message is validated before the connection opens, so a bad value fails fast without sending anything:
 
 ```bash
 tessera send --lat 95 --lon 0
@@ -435,16 +435,16 @@ error    lat: lat 95 is outside -90..90
 tessera: the message would be invalid; not sending it
 ```
 
-**Send a file** with `--file PATH` (or `-` for stdin). It's validated and re-written compactly first. `--count` and `--interval` still apply.
+**Send a file** with `--file PATH` (or `-` for stdin). It's validated and re-written compactly first. `--count` and `--interval` still apply. The file's own `time`, `start` and `stale` are sent unchanged on every repeat, so a file whose `stale` has passed arrives stale, and ATAK greys out or drops it. `examples/hostile_marker.xml` went stale on 2026-12-16, so a listener marks it `[stale]`.
 
 ```bash
 tessera send --file examples/hostile_marker.xml
 ```
 
-**Stream** many events over one connection with `--stream`. Events are read from stdin as they arrive. Each one is checked, and an invalid one is skipped with its issues printed. This is how a simulated device should talk to a TAK Server (see [How TAK Server behaves](#how-tak-server-behaves)).
+**Stream** many events over one connection with `--stream`. Events are read from stdin as they arrive. Each one is checked, and an invalid one is skipped with its issues printed. Like `--file`, each event keeps its own times. This is how a simulated device should talk to a TAK Server (see [How TAK Server behaves](#how-tak-server-behaves)).
 
 ```bash
-cat reports.xml | tessera send --stream --to tls://tak.example.org --cert user.pem --key user.key --key-password atakatak --ca ca.pem
+cat reports.xml | tessera send --stream --to tls://tak.example.org --cert user.pem --key user.key --key-password-file key-password.txt --ca ca.pem
 ```
 
 In stream mode over TCP or TLS, `send` reads and throws away whatever the server relays back, so the server never stalls, and it notices a server that hangs up straight away. It exits 1 if any event was skipped, including an unfinished one at the end of the input.
@@ -455,12 +455,12 @@ In stream mode over TCP or TLS, `send` reads and throws away whatever the server
 tessera listen [--from ENDPOINT] [--count N] [--raw]
 ```
 
-Prints one line per incoming message until Ctrl+C, or until `--count` messages have arrived:
+Prints one line per incoming message until Ctrl+C (or SIGTERM), or until `--count` messages have arrived:
 
 ```
 listening on mcast://239.2.3.1:6969 (Ctrl+C to stop)
 16:59:24Z  a-f-G-U-C  RAVEN-2  34.73040,-86.58610  ANDROID-RAVEN-2
-18:31:12Z  a-h-G-E-V  Vehicle 1  34.74110,-86.60120  marker-7f3a  "Two vehicles, heading west on the access road."
+18:31:12Z  a-h-G-E-V  Vehicle 1  34.74110,-86.60120  marker-7f3a  [stale]  "Two vehicles, heading west on the access road."
 ```
 
 The columns are the event's own `time` (not when it arrived), `type`, the callsign (`-` if none), lat/lon to five decimals, and the `uid`. After those come `[stale]` if `stale` has passed, the remarks in quotes, and `[invalid]` if the message failed validation. A message that isn't an event at all prints `unreadable message (N bytes)`, followed by its issues.
@@ -486,7 +486,8 @@ IPv6 addresses go in brackets when there's a port: `tcp://[::1]:8087`.
 |---|---|---|
 | `--iface IP` | multicast | Local IPv4 address to send and join on, when the machine has more than one network |
 | `--cert PEM` `--key PEM` | tls | Client certificate and private key |
-| `--key-password PW` | tls | Password for an encrypted key. TAK Server's default is `atakatak`. |
+| `--key-password-file PATH` | tls | Password for an encrypted key, read from the first line of `PATH`. The `TESSERA_KEY_PASSWORD` environment variable works too. |
+| `--key-password PW` | tls | The same password on the command line, where other users can see it with `ps` and it lands in shell history. Prefer the file or the variable. |
 | `--ca PEM` | tls | CA to trust for the server's certificate |
 | `--no-verify-hostname` | tls | Check the certificate chain but not the server's name |
 
@@ -496,7 +497,7 @@ IPv6 addresses go in brackets when there's a port: `tcp://[::1]:8087`.
 |---|---|
 | `0` | Valid, sent, or listened without error |
 | `1` | An invalid message, a network or file error, or `send --stream` skipped an event |
-| `2` | A usage error: no command, an unknown command, a missing or bad option value, or an unreadable endpoint |
+| `2` | A usage error: no command, an unknown command, an unknown option or one the command doesn't take, a missing or bad option value, or an unreadable endpoint |
 
 Results go to **stdout**: `validate`'s verdict and `--pretty` XML, and `listen`'s lines. Issues, progress (`sent 354 bytes to …`, `listening on …`) and errors go to **stderr**. So `tessera listen > log.txt` records only messages, and `tessera validate --pretty in.xml > clean.xml` writes only XML.
 
@@ -512,23 +513,31 @@ Plain TCP:
 tessera listen --from tcp://tak.example.org
 ```
 
-TLS uses the client certificate from your TAK Server's data package. Convert the `.p12` files to PEM first:
+TLS uses the client certificate from your TAK Server's data package. Convert the `.p12` files to PEM first. TAK's `.p12` files use old encryption that OpenSSL 3 refuses without `-legacy` (`unsupported ... RC2-40-CBC`). Leave `-legacy` out on OpenSSL 1.1.
 
 ```bash
-openssl pkcs12 -in user.p12 -out user.pem -clcerts -nokeys
+openssl pkcs12 -legacy -in user.p12 -out user.pem -clcerts -nokeys
 ```
 
 ```bash
-openssl pkcs12 -in user.p12 -out user.key -nocerts
+openssl pkcs12 -legacy -in user.p12 -out user.key -nocerts
 ```
 
 ```bash
-openssl pkcs12 -in truststore-root.p12 -out ca.pem -nokeys
+openssl pkcs12 -legacy -in truststore-root.p12 -out ca.pem -nokeys
+```
+
+Each command first asks for the `.p12` password (TAK Server's default is `atakatak`). The key conversion then asks for a new PEM pass phrase and encrypts `user.key` with it. Give tessera that pass phrase, not the `.p12` password, unless you typed the same one. Put it in a file only you can read (this prompts for it, so it stays out of shell history):
+
+```bash
+(umask 077 && read -rsp 'PEM pass phrase: ' pw && printf '%s\n' "$pw" > key-password.txt)
 ```
 
 ```bash
-tessera send --to tls://tak.example.org --cert user.pem --key user.key --key-password atakatak --ca ca.pem --lat 34.73 --lon -86.58 --callsign RAVEN-2
+tessera send --to tls://tak.example.org --cert user.pem --key user.key --key-password-file key-password.txt --ca ca.pem --lat 34.73 --lon -86.58 --callsign RAVEN-2
 ```
+
+`TESSERA_KEY_PASSWORD` does the same from the environment. A wrong or missing pass phrase fails with `can't load private key 'user.key': ... bad decrypt`.
 
 If the server's certificate doesn't name the host you connect to, add `--no-verify-hostname`. The certificate chain is still checked.
 
@@ -735,7 +744,7 @@ CMake didn't find OpenSSL, and warned about it during configure. Install it (`li
 |---|---|
 | `TLS handshake with … failed: IP address mismatch` (or a host name mismatch) | The server's certificate doesn't name the host you used. Connect by the name on the certificate, or add `--no-verify-hostname`. |
 | `TLS read failed: … certificate required` | The server wants a client certificate. Pass `--cert` and `--key`. |
-| `can't load private key 'user.key': … bad decrypt` | Wrong `--key-password` |
+| `can't load private key 'user.key': … bad decrypt` | Wrong or missing key password (`--key-password-file`, `TESSERA_KEY_PASSWORD` or `--key-password`) |
 | `can't connect to …: Connection refused` | Nothing is listening on that host and port |
 | `connection closed by server` | The server hung up. Check its log. TAK Server closes connections from certificates it doesn't trust. |
 

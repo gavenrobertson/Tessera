@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <charconv>
 #include <cmath>
 #include <format>
@@ -24,6 +25,7 @@
 
 #include <cerrno>
 #include <poll.h>
+#include <signal.h>
 #include <unistd.h>
 
 namespace {
@@ -55,8 +57,13 @@ connection options (send, listen):
   --to / --from ENDPOINT  mcast (default, 239.2.3.1:6969), mcast://GROUP:PORT,
                           tcp://HOST[:8087] or tls://HOST[:8089]
   --iface IP              multicast: local interface address
-  --cert PEM --key PEM --ca PEM --key-password PW
+  --cert PEM --key PEM --ca PEM
                           tls: client certificate, key and server CA
+  --key-password-file PATH
+                          tls: read the key's password from the first line
+                          of PATH, or set TESSERA_KEY_PASSWORD
+  --key-password PW       tls: the key's password on the command line
+                          (visible to other users in ps)
   --no-verify-hostname    tls: check the chain but not the server name
 )";
 
@@ -79,14 +86,44 @@ struct UsageError : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
 
+bool contains(const std::vector<std::string>& list, const std::string& item) {
+    return std::find(list.begin(), list.end(), item) != list.end();
+}
+
+const std::vector<std::string> connection_options = {"--iface", "--cert", "--key", "--ca", "--key-password",
+                                                     "--key-password-file", "--no-verify-hostname"};
+
+// The options each command takes, so a typo or a misplaced option is refused
+// rather than ignored.
+std::vector<std::string> options_for(const std::string& command) {
+    std::vector<std::string> out = {"--help", "-h"};
+    if (command == "validate") {
+        out.push_back("--pretty");
+    } else if (command == "send") {
+        out.insert(out.end(), {"--lat", "--lon", "--callsign", "--uid", "--type", "--remarks", "--stale", "--file",
+                               "--stream", "--count", "--interval", "--to"});
+        out.insert(out.end(), connection_options.begin(), connection_options.end());
+    } else if (command == "listen") {
+        out.insert(out.end(), {"--count", "--raw", "--from"});
+        out.insert(out.end(), connection_options.begin(), connection_options.end());
+    }
+    return out;
+}
+
 Args parse_args(int argc, char** argv) {
     static const std::vector<std::string> boolean = {"--pretty", "--raw", "--stream", "--no-verify-hostname", "--help", "-h"};
+    static const std::vector<std::string> valued = {
+        "--lat",   "--lon", "--callsign", "--uid",   "--type",  "--remarks", "--stale",        "--file",
+        "--count", "--interval", "--to",  "--from",  "--iface", "--cert",    "--key",          "--ca",
+        "--key-password", "--key-password-file"};
     Args a;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         if (arg.starts_with("-") && arg != "-") {
-            if (std::find(boolean.begin(), boolean.end(), arg) != boolean.end()) {
+            if (contains(boolean, arg)) {
                 a.flags[arg] = true;
+            } else if (!contains(valued, arg)) {
+                throw UsageError("unknown option " + arg);
             } else if (i + 1 < argc) {
                 a.values[arg] = argv[++i];
             } else {
@@ -98,7 +135,39 @@ Args parse_args(int argc, char** argv) {
             a.positional.push_back(arg);
         }
     }
+    if (a.command == "validate" || a.command == "send" || a.command == "listen") {
+        const auto allowed = options_for(a.command);
+        for (const auto& [k, v] : a.values) {
+            if (!contains(allowed, k)) throw UsageError(a.command + " doesn't take " + k);
+        }
+        for (const auto& [k, v] : a.flags) {
+            if (!contains(allowed, k)) throw UsageError(a.command + " doesn't take " + k);
+        }
+    }
     return a;
+}
+
+// From here on, Ctrl+C and SIGTERM set a flag that the caller's loop checks,
+// so it can stop cleanly. Only commands whose waits are all short or polled
+// install this; elsewhere the default action ends the program at once. No
+// SA_RESTART, so a blocking call returns EINTR rather than carrying on.
+void stop_on_signals() {
+    struct sigaction sa {};
+    sa.sa_handler = [](int) { stop_requested = 1; };
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = 0;
+    sigaction(SIGINT, &sa, nullptr);
+    sigaction(SIGTERM, &sa, nullptr);
+}
+
+// Waits for `d`, a little at a time, returning early once a stop is requested.
+void sleep_unless_stopped(duration<double> d) {
+    const auto deadline = steady_clock::now() + duration_cast<steady_clock::duration>(d);
+    while (!stop_requested) {
+        const auto left = deadline - steady_clock::now();
+        if (left <= steady_clock::duration::zero()) return;
+        std::this_thread::sleep_for(std::min<steady_clock::duration>(left, milliseconds(100)));
+    }
 }
 
 double number(const Args& a, const std::string& key, std::optional<double> fallback = std::nullopt) {
@@ -184,7 +253,20 @@ tessera::net::Options net_options(const Args& a) {
     o.tls.cert_file = a.get("--cert").value_or("");
     o.tls.key_file = a.get("--key").value_or("");
     o.tls.ca_file = a.get("--ca").value_or("");
-    o.tls.key_password = a.get("--key-password").value_or("");
+    // The password is best kept out of argv, where ps and shell history see it.
+    const auto pw = a.get("--key-password");
+    const auto pw_file = a.get("--key-password-file");
+    if (pw && pw_file) throw UsageError("give --key-password or --key-password-file, not both");
+    if (pw) {
+        o.tls.key_password = *pw;
+    } else if (pw_file) {
+        std::ifstream in(*pw_file, std::ios::binary);
+        if (!in) throw std::runtime_error("can't open " + *pw_file);
+        std::getline(in, o.tls.key_password);
+        if (o.tls.key_password.ends_with('\r')) o.tls.key_password.pop_back();
+    } else if (const char* env = std::getenv("TESSERA_KEY_PASSWORD")) {
+        o.tls.key_password = env;
+    }
     o.tls.verify_hostname = !a.has("--no-verify-hostname");
     return o;
 }
@@ -232,6 +314,7 @@ int cmd_send_stream(const Args& a) {
     const auto ep = endpoint(a, "--to");
     const auto conn = tessera::net::connect(ep, net_options(a));
     await_server_hello(*conn, ep);
+    stop_on_signals();
     const bool stream = ep.kind != tessera::net::Endpoint::Kind::multicast;
     tessera::net::StreamFramer framer;
     long skipped = 0;
@@ -311,6 +394,7 @@ int cmd_send(const Args& a) {
 
     const auto conn = tessera::net::connect(ep, net_options(a));
     await_server_hello(*conn, ep);
+    stop_on_signals();
     for (long i = 0; i < count && !stop_requested; ++i) {
         std::string xml;
         if (fixed) {
@@ -323,7 +407,7 @@ int cmd_send(const Args& a) {
         }
         conn->send(xml);
         std::cerr << "sent " << xml.size() << " bytes to " << ep.to_string() << '\n';
-        if (i + 1 < count) std::this_thread::sleep_for(interval);
+        if (i + 1 < count) sleep_unless_stopped(interval);
     }
     return 0;
 }
@@ -348,6 +432,7 @@ int cmd_listen(const Args& a) {
     const auto limit = integer(a, "--count", 0, 0, std::numeric_limits<long>::max());
     const auto ep = endpoint(a, "--from");
     const auto conn = tessera::net::connect(ep, net_options(a));
+    stop_on_signals();
     std::cerr << "listening on " << ep.to_string() << " (Ctrl+C to stop)\n";
 
     long seen = 0;
@@ -374,8 +459,6 @@ int cmd_listen(const Args& a) {
 
 int main(int argc, char** argv) {
     std::signal(SIGPIPE, SIG_IGN);  // a closed connection becomes an error, not a crash
-    std::signal(SIGINT, [](int) { stop_requested = 1; });
-    std::signal(SIGTERM, [](int) { stop_requested = 1; });
     try {
         const auto args = parse_args(argc, argv);
         if (args.command.empty() || args.has("--help") || args.has("-h") || args.command == "help") {
