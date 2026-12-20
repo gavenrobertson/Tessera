@@ -5,7 +5,7 @@ Pages pull their copy from here.
 ## Voice
 - **Sounds like:** an engineer's design notes. It says what was done, what was measured and what was left out.
 - **Doesn't sound like:** a defense contractor brochure or a SaaS landing page.
-- Specific nouns and numbers: "53 test cases", "239.2.3.1:6969", "10 bugs, 10 fixed".
+- Specific nouns and numbers: "55 test cases", "239.2.3.1:6969", "10 bugs, 10 fixed".
 - Short sentences. Contractions are fine. Name what's missing as plainly as what's there.
 - Every headline follows the one idea: messages get checked before anyone trusts them.
 
@@ -19,7 +19,7 @@ elevate · seamless · unleash · supercharge · journey · empower · boost · 
 | What | C++20 library to parse, validate and write CoT XML, plus `tessera` CLI | README |
 | Transports | UDP multicast (239.2.3.1:6969), TAK Server TCP (8087), TLS with client certs (8089) | `src/net.cpp` |
 | Dependencies | pugixml; OpenSSL optional; Catch2 for tests | `CMakeLists.txt` |
-| Tests | 54 tests: 53 test cases with 284 assertions, plus a CLI script | `ctest`, Dec 2026 |
+| Tests | 56 tests: 55 test cases with 301 assertions, plus a CLI script | `ctest`, Dec 2026 |
 | CI | GCC `-Werror`; Clang ASan + UBSan; libFuzzer 120 s | `.github/workflows/ci.yml` |
 | Review | Independent review found 10 issues; all fixed | README "Review fixes" |
 | Platforms | Linux and macOS (built and tested on Linux) | README |

@@ -670,51 +670,58 @@ void StreamFramer::feed(std::string_view bytes) { buf_.append(bytes); }
 // "<event" text inside it isn't taken for a new frame. True once it's over.
 bool StreamFramer::skip_dropped() {
     constexpr auto npos = std::string::npos;
-    const auto consume = [this](std::size_t n) {
-        drop_skipped_ += n;
-        buf_.erase(0, n);
+    // Walk with a read offset and erase the consumed prefix once on the way
+    // out: erasing per tag would move the rest of a large buffer every step.
+    std::size_t pos = 0;
+    const auto consume_to = [&](std::size_t to) {
+        drop_skipped_ += to - pos;
+        pos = to;
+    };
+    const auto done = [&](bool result) {
+        buf_.erase(0, pos);
+        return result;
     };
     while (true) {
         // A stream that never closes the dropped part would otherwise be
         // ignored forever: past this, give up and look for the next event.
         // Saturating, so a caller passing a huge max_message can't wrap the limit.
-        if (drop_skipped_ / 8 >= max_) return true;
+        if (drop_skipped_ / 8 >= max_) return done(true);
         if (!drop_close_.empty()) {
-            const auto e = buf_.find(drop_close_);
+            const auto e = buf_.find(drop_close_, pos);
             if (e == npos) {
                 // Keep a tail that may be the start of the end marker.
-                consume(buf_.size() - std::min(buf_.size(), drop_close_.size() - 1));
-                return false;
+                consume_to(std::max(pos, buf_.size() - std::min(buf_.size(), drop_close_.size() - 1)));
+                return done(false);
             }
-            consume(e + drop_close_.size());
+            consume_to(e + drop_close_.size());
             drop_close_.clear();
-            if (drop_depth_ == 0) return true;
+            if (drop_depth_ == 0) return done(true);
             continue;
         }
-        const auto i = buf_.find('<');
+        const auto i = buf_.find('<', pos);
         if (i == npos) {
-            consume(buf_.size());
-            return false;
+            consume_to(buf_.size());
+            return done(false);
         }
-        consume(i);
+        consume_to(i);
         bool section = false;
         for (const auto& [open, close] : sections) {
-            const auto m = match_at(buf_, 0, open);
-            if (m == Match::incomplete) return false;
+            const auto m = match_at(buf_, pos, open);
+            if (m == Match::incomplete) return done(false);
             if (m == Match::yes) {
                 drop_close_ = close;
-                consume(open.size());
+                consume_to(pos + open.size());
                 section = true;
                 break;
             }
         }
         if (section) continue;
-        const auto close = match_tag(buf_, 0, "</event");
-        const auto open = match_tag(buf_, 0, "<event");
-        if (close == Match::incomplete || open == Match::incomplete) return false;
-        const auto e = tag_end(buf_, 0);
+        const auto close = match_tag(buf_, pos, "</event");
+        const auto open = match_tag(buf_, pos, "<event");
+        if (close == Match::incomplete || open == Match::incomplete) return done(false);
+        const auto e = tag_end(buf_, pos);
         if (e == npos) {
-            if (buf_.size() <= max_) return false;
+            if (buf_.size() - pos <= max_) return done(false);
             buf_.clear();  // a tag that never ends: give up on this one too
             return true;
         }
@@ -723,8 +730,8 @@ bool StreamFramer::skip_dropped() {
         } else if (open == Match::yes && buf_[e - 1] != '/') {
             ++drop_depth_;
         }
-        consume(e + 1);
-        if (drop_depth_ <= 0) return true;
+        consume_to(e + 1);
+        if (drop_depth_ <= 0) return done(true);
     }
 }
 

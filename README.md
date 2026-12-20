@@ -233,12 +233,13 @@ Event
 │   ├── group    optional<Group>     name, role, other       ← <__group>
 │   ├── track    optional<Track>     course (° true, optional), speed (m/s, optional), other
 │   ├── remarks  optional<Remarks>   text, other              ← assignable from a string
-│   └── extra    vector<string>      any other <detail> child, as raw XML
+│   ├── extra    vector<string>      any other <detail> child, as raw XML
+│   └── other    vector<Attribute>   attributes on <detail> itself
 ├── other              vector<Attribute>  access, qos, opex and any other <event> attribute
 └── extra              vector<string>     any other <event> child, such as a second <detail>, as raw XML
 ```
 
-- **`other`** holds attributes the library doesn't model on `event`, `point` and the four modelled detail elements, such as `access` on `event`, `phone` on `contact` or ATAK's `source`, `time` and `to` on `remarks`. They're written back on output.
+- **`other`** holds attributes the library doesn't model on `event`, `point`, `detail` and the four modelled detail elements, such as `access` on `event`, `phone` on `contact` or ATAK's `source`, `time` and `to` on `remarks`. They're written back on output.
 - **`extra`** on `Detail` holds every other child of `<detail>` (`takv`, `status`, `link`, TAK Server's `_flow-tags_`, …) as it came in. **`extra`** on `Event` does the same for children of `<event>` other than the first `<point>` and the first `<detail>`.
 - Optional values that were absent on input (`callsign`, `course`, `speed`, `endpoint`) stay absent on output, so relaying never adds an attribute.
 - Markup nested *inside* a modelled element, such as tags inside `<remarks>`, is not kept. `parse` warns when it drops some.
@@ -636,13 +637,13 @@ Any static host works too. Serve `site/` as it is, with `.wasm` files as `applic
 ctest --test-dir build --output-on-failure
 ```
 
-54 tests: 53 Catch2 test cases with 284 assertions, in five files, plus a command-line script:
+56 tests: 55 Catch2 test cases with 301 assertions, in five files, plus a command-line script:
 
 | File | Cases | Covers |
 |---|---|---|
 | [`test_time.cpp`](tests/test_time.cpp) | 5 | `Z` times with and without fractions, numeric offsets, times CoT doesn't allow, offsets that leave years 0000..9999, formatting and round trips |
-| [`test_parse.cpp`](tests/test_parse.cpp) | 15 | A real ATAK report, unknown elements and attributes kept (including `event` and `point` attributes and a second `<detail>`), a warning for dropped nested markup, malformed XML, non-events, missing attributes, `nan`/`inf`/`+-5`, DOCTYPE entities not expanded, second roots, repeated attributes, forbidden control characters |
-| [`test_validate.cpp`](tests/test_validate.cpp) | 12 | A fresh report is valid, the broken fixture reports each problem, type grammar, affiliation and dimension warnings, ranges, time order, detail checks, absent callsign and course, forbidden control characters, out-of-range times, malformed extra fragments (including stray text), extra attributes that couldn't be written |
+| [`test_parse.cpp`](tests/test_parse.cpp) | 16 | A real ATAK report, unknown elements and attributes kept (including `event`, `point` and `<detail>` attributes, an empty first `<detail>` and a second one), a warning for dropped nested markup, malformed XML, non-events, missing attributes, `nan`/`inf`/`+-5`, DOCTYPE entities not expanded, second roots, repeated attributes, forbidden control characters |
+| [`test_validate.cpp`](tests/test_validate.cpp) | 13 | A fresh report is valid, the broken fixture reports each problem, type grammar, affiliation and dimension warnings, ranges, time order, detail checks, absent callsign and course, forbidden control characters, out-of-range times, malformed extra fragments (including stray text), extra attributes and numbers that couldn't be written |
 | [`test_write.cpp`](tests/test_write.cpp) | 9 | Fixtures survive parse → write → parse unchanged, compact single-line output, escaping, no empty `<detail>`, no invented attributes on `__group`, `track` or `contact`, malformed extra fragments left out whole, unwritable times and control characters caught before writing |
 | [`test_net.cpp`](tests/test_net.cpp) | 12 | Endpoint parsing, stream framing (fed one byte at a time, `</event>` hidden in CDATA and comments, oversized and junk input, `<event` inside comments and CDATA, a dropped event that never closes), a TCP server that splits a message across reads, multicast loopback on a private group |
 | [`cli_test.sh`](tests/cli_test.sh) | 1 | Unknown and incomplete options are usage errors, and `send` and `listen` exit promptly on Ctrl+C and SIGTERM |

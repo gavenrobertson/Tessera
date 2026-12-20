@@ -2,6 +2,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <limits>
+
 using namespace tessera::cot;
 using namespace std::chrono;
 
@@ -130,4 +132,18 @@ TEST_CASE("extra attributes that can't be written are errors") {
     e.other = {{"access", "Undefined"}, {"qos", "1-r-c"}};
     e.point.other = {{"ex:tra", "1"}};
     CHECK(validate(e).empty());
+}
+
+TEST_CASE("numbers to_xml can't write back are errors") {
+    const double inf = std::numeric_limits<double>::infinity();
+    auto e = good();
+    e.point.ce = inf;
+    e.point.le = inf;
+    e.detail.track = Track{inf, std::numeric_limits<double>::quiet_NaN(), {}};
+    const auto issues = validate(e);
+    for (const auto* field : {"ce", "le", "course", "speed"}) {
+        INFO(field);
+        CHECK(has_issue(issues, field, Severity::error));
+    }
+    CHECK(!parse(to_xml(e)).ok());  // why validate must reject it
 }

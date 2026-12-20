@@ -74,6 +74,7 @@ struct Detail {
     // warns when it drops some. A fragment that isn't well-formed XML is an
     // error in validate() and is left out by to_xml().
     std::vector<std::string> extra;
+    std::vector<Attribute> other;  // attributes on <detail> itself
     bool operator==(const Detail&) const = default;
 };
 

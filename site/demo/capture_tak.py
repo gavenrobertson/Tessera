@@ -290,10 +290,14 @@ def write_fallbacks(data):
         f'<svg class="frame" viewBox="0 0 100 100" aria-hidden="true">{FRAMES[affiliation(m["type"])]}</svg>'
         f'<span class="unit-label">{html.escape(m["callsign"])}</span></span>'
         for m in last.values())
-    log = "\n".join([f"$ {' '.join(data['listen_cmd'])}", data["listen_header"], *(m["line"] for m in data["messages"])])
+    # The same row markup app.js's logLine builds, so wrapped lines get the
+    # hanging indent without JS too. Block rows, so no newlines between them.
+    rows = [(f"$ {' '.join(data['listen_cmd'])}", "row prompt"), (data["listen_header"], "row dim"),
+            *((m["line"], "row") for m in data["messages"])]
+    log = "".join(f'<span class="{cls}">{html.escape(line, quote=False)}</span>' for line, cls in rows)
     blocks = {
         "picture-map": f'<svg class="trails" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">{trail_svg}</svg>{units}',
-        "picture-log": html.escape(log, quote=False),
+        "picture-log": log,
     }
     page = ROOT / "site" / "index.html"
     text = page.read_text()

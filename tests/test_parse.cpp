@@ -167,3 +167,22 @@ TEST_CASE("a sign after a leading plus is not a number") {
     CHECK(has_issue(r.issues, "lat", Severity::error));
     CHECK_FALSE(has_issue(r.issues, "lon", Severity::error));
 }
+
+TEST_CASE("an empty first detail and attributes on detail survive a round trip") {
+    const std::string head = R"(<event version="2.0" uid="u" type="a-f-G" how="m-g" time="2026-12-15T18:30:00Z")"
+                             R"( start="2026-12-15T18:30:00Z" stale="2026-12-15T18:31:00Z">)";
+    for (const std::string body : {R"(<point lat="1" lon="2" hae="0" ce="1" le="1"/><detail/><detail><foo/></detail>)",
+                                   R"(<detail/><x/><point lat="1" lon="2" hae="0" ce="1" le="1"/><detail><y/></detail>)",
+                                   R"(<point lat="1" lon="2" hae="0" ce="1" le="1"/><detail a="1"><foo/></detail>)"}) {
+        INFO(body);
+        const auto r = parse(head + body + "</event>");
+        REQUIRE(r.ok());
+        const auto again = parse(to_xml(*r.event));
+        REQUIRE(again.ok());
+        CHECK(*again.event == *r.event);
+    }
+    const auto r = parse(head + R"(<point lat="1" lon="2" hae="0" ce="1" le="1"/><detail a="1"/></event>)");
+    REQUIRE(r.ok());
+    CHECK(r.event->detail.other == std::vector<Attribute>{{"a", "1"}});
+    CHECK(to_xml(*r.event).find(R"(<detail a="1"/>)") != std::string::npos);
+}

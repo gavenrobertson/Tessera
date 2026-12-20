@@ -166,6 +166,7 @@ void set_if(pugi::xml_node node, const char* name, const std::string& value, boo
 
 Detail read_detail(pugi::xml_node node, Reader& r) {
     Detail d;
+    d.other = other_attributes(node, {});
     for (const auto child : node.children()) {
         if (child.type() != pugi::node_element) continue;
         const std::string_view name = child.name();
@@ -209,10 +210,22 @@ void append_fragment(pugi::xml_node parent, const std::string& raw) {
     for (const auto child : scratch.children()) parent.append_copy(child);
 }
 
-void write_detail(pugi::xml_node event, const Detail& d) {
-    const bool empty = !d.contact && !d.group && !d.track && !d.remarks && d.extra.empty();
-    if (empty) return;
+// True if a raw fragment's first element is <detail>.
+bool is_detail_fragment(std::string_view raw) {
+    const auto at = raw.find_first_not_of(" \t\r\n");
+    if (at == std::string_view::npos || !raw.substr(at).starts_with("<detail")) return false;
+    const auto next = at + 7;
+    return next < raw.size() && (raw[next] == '>' || raw[next] == '/' || raw[next] == ' ' || raw[next] == '\t' ||
+                                 raw[next] == '\r' || raw[next] == '\n');
+}
+
+// `force` writes an empty <detail/>: when Event::extra holds another
+// <detail>, it must stay second, or re-parsing would promote it to first.
+void write_detail(pugi::xml_node event, const Detail& d, bool force) {
+    const bool empty = !d.contact && !d.group && !d.track && !d.remarks && d.extra.empty() && d.other.empty();
+    if (empty && !force) return;
     auto node = event.append_child("detail");
+    write_attributes(node, d.other);
     if (d.contact) {
         auto c = node.append_child("contact");
         if (d.contact->callsign) c.append_attribute("callsign") = d.contact->callsign->c_str();
@@ -493,8 +506,9 @@ std::vector<Issue> validate(const Event& e) {
     if (!(p.lat >= -90.0 && p.lat <= 90.0)) r.error("lat", std::format("lat {} is outside -90..90", p.lat));
     if (!(p.lon >= -180.0 && p.lon <= 180.0)) r.error("lon", std::format("lon {} is outside -180..180", p.lon));
     if (!std::isfinite(p.hae)) r.error("hae", "hae is not a finite number");
-    if (!(p.ce >= 0.0)) r.error("ce", std::format("ce {} must be zero or more", p.ce));
-    if (!(p.le >= 0.0)) r.error("le", std::format("le {} must be zero or more", p.le));
+    // Non-finite values would be written as "inf" or "nan", which parse() rejects.
+    if (!(std::isfinite(p.ce) && p.ce >= 0.0)) r.error("ce", std::format("ce {} must be a finite number, zero or more", p.ce));
+    if (!(std::isfinite(p.le) && p.le >= 0.0)) r.error("le", std::format("le {} must be a finite number, zero or more", p.le));
 
     for (const auto& [field, tp] : {std::pair{"time", e.time}, std::pair{"start", e.start}, std::pair{"stale", e.stale}}) {
         if (tp < earliest_time || tp > latest_time) {
@@ -517,10 +531,16 @@ std::vector<Issue> validate(const Event& e) {
         }
     }
     if (const auto& t = e.detail.track) {
-        if (t->course && !(*t->course >= 0.0 && *t->course < 360.0)) {
+        if (t->course && !std::isfinite(*t->course)) {
+            r.error("course", "course is not a finite number");
+        } else if (t->course && !(*t->course >= 0.0 && *t->course < 360.0)) {
             r.warning("course", std::format("course {} is outside 0..360", *t->course));
         }
-        if (t->speed && !(*t->speed >= 0.0)) r.warning("speed", std::format("speed {} is negative", *t->speed));
+        if (t->speed && !std::isfinite(*t->speed)) {
+            r.error("speed", "speed is not a finite number");
+        } else if (t->speed && !(*t->speed >= 0.0)) {
+            r.warning("speed", std::format("speed {} is negative", *t->speed));
+        }
     }
 
     // Strings pugixml would write as a character reference that XML 1.0,
@@ -561,6 +581,7 @@ std::vector<Issue> validate(const Event& e) {
         others("__group", g->other, {"name", "role"});
     }
     if (const auto& t = e.detail.track) others("track", t->other, {"course", "speed"});
+    others("detail", e.detail.other, {});
     if (const auto& rem = e.detail.remarks) {
         text("remarks", rem->text);
         others("remarks", rem->other, {});
@@ -605,7 +626,7 @@ std::string to_xml(const Event& e, bool pretty) {
     pt.append_attribute("le") = from_double(e.point.le).c_str();
     write_attributes(pt, e.point.other);
 
-    write_detail(ev, e.detail);
+    write_detail(ev, e.detail, std::any_of(e.extra.begin(), e.extra.end(), is_detail_fragment));
     for (const auto& raw : e.extra) append_fragment(ev, raw);
 
     StringWriter w;
