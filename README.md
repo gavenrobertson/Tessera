@@ -6,7 +6,7 @@ A small C++20 library for **Cursor on Target (CoT)** messages, the XML format th
 
 - **Parse** CoT XML into typed structs. Malformed input never throws: every problem comes back as an issue with a field name.
 - **Validate** against the CoT 2.0 base rules: required attributes, type grammar (`a-f-G-U-C`), ISO 8601 times, `stale` after `start`, and lat/lon and error ranges.
-- **Write** compact wire XML or indented XML. `<detail>` children the library doesn't model are kept and written back, so relaying a message never loses data.
+- **Write** compact wire XML or indented XML. Attributes and elements the library doesn't model are kept and written back, so relaying a message keeps every element and attribute. The one exception is markup nested inside a modelled element (such as tags inside `<remarks>`), which is dropped with a warning.
 - **Send and receive** over the ATAK multicast mesh (`239.2.3.1:6969`), TAK Server over TCP (`8087`), or TLS with client certificates (`8089`).
 
 It's tested against real ATAK messages and the official TAK Server 5.7, fuzzed, and was fixed after an independent review found 10 bugs.
@@ -227,18 +227,21 @@ Event
 ├── version            "2.0"
 ├── uid, type, how     strings
 ├── time, start, stale TimePoint (std::chrono::sys_time<milliseconds>, UTC)
-├── point: Point       lat, lon, hae, ce, le   (hae/ce/le default to cot::unknown = 9999999)
-└── detail: Detail
-    ├── contact  optional<Contact>   callsign, endpoint (optional), other
-    ├── group    optional<Group>     name, role, other       ← <__group>
-    ├── track    optional<Track>     course (° true), speed (m/s), other
-    ├── remarks  optional<Remarks>   text, other              ← assignable from a string
-    └── extra    vector<string>      any other <detail> child, as raw XML
+├── point: Point       lat, lon, hae, ce, le, other   (hae/ce/le default to cot::unknown = 9999999)
+├── detail: Detail
+│   ├── contact  optional<Contact>   callsign (optional), endpoint (optional), other
+│   ├── group    optional<Group>     name, role, other       ← <__group>
+│   ├── track    optional<Track>     course (° true, optional), speed (m/s, optional), other
+│   ├── remarks  optional<Remarks>   text, other              ← assignable from a string
+│   └── extra    vector<string>      any other <detail> child, as raw XML
+├── other              vector<Attribute>  access, qos, opex and any other <event> attribute
+└── extra              vector<string>     any other <event> child, such as a second <detail>, as raw XML
 ```
 
-- **`other`** holds attributes the library doesn't model on those four elements, such as `phone` on `contact` or ATAK's `source`, `time` and `to` on `remarks`. They're written back on output.
-- **`extra`** holds every other child of `<detail>` (`takv`, `status`, `link`, TAK Server's `_flow-tags_`, …) as it came in.
-- Markup nested *inside* a modelled element, such as tags inside `<remarks>`, is not kept.
+- **`other`** holds attributes the library doesn't model on `event`, `point` and the four modelled detail elements, such as `access` on `event`, `phone` on `contact` or ATAK's `source`, `time` and `to` on `remarks`. They're written back on output.
+- **`extra`** on `Detail` holds every other child of `<detail>` (`takv`, `status`, `link`, TAK Server's `_flow-tags_`, …) as it came in. **`extra`** on `Event` does the same for children of `<event>` other than the first `<point>` and the first `<detail>`.
+- Optional values that were absent on input (`callsign`, `course`, `speed`, `endpoint`) stay absent on output, so relaying never adds an attribute.
+- Markup nested *inside* a modelled element, such as tags inside `<remarks>`, is not kept. `parse` warns when it drops some.
 - Every struct has a defaulted `operator==`, so a round trip can be checked with `==`.
 
 ### Parsing
@@ -279,7 +282,10 @@ std::vector<cot::Issue> validate(const cot::Event&);
 | `lat` / `lon` | Outside -90..90 / -180..180 |
 | `hae` | Not a finite number |
 | `ce` / `le` | Negative |
+| `time` `start` `stale` | Outside the years 0000..9999 (an offset such as `9999-12-31T23:59:59-01:00` can push a time there) |
 | `stale` | Not after `start` |
+| `uid` `version` `callsign` `endpoint` `group` `remarks`, and any `other` attribute | Contains a control character XML 1.0 forbids |
+| `extra` | A raw fragment in `Detail::extra` or `Event::extra` isn't well-formed XML, or has a repeated attribute or forbidden control character. `to_xml` leaves such a fragment out |
 
 **Warnings** (the message is still ok):
 
@@ -289,11 +295,13 @@ std::vector<cot::Issue> validate(const cot::Event&);
 | `hae` `ce` `le` | Missing; `9999999` is used |
 | `type` | An `a-` type with an unknown affiliation (not one of `pufanshjkox`) or battle dimension (not one of `PAGSUXF`) |
 | `start` | Before `time` |
-| `callsign` | `<contact>` with an empty callsign |
+| `callsign` | `<contact>` with no callsign or an empty one |
+| `course` `speed` | Missing from `<track>` (left unset, not written back) |
+| `contact` `__group` `track` `remarks` `point` | Has child elements, which aren't kept |
 | `course` | Outside 0..360 |
 | `speed` | Negative |
 
-Numbers are read strictly: `nan`, `inf` and trailing text such as `34.7abc` are errors. A leading `+` is allowed.
+Numbers are read strictly: `nan`, `inf`, trailing text such as `34.7abc` and a second sign such as `+-5` are errors. A single leading `+` is allowed.
 
 ### Times
 
@@ -309,6 +317,7 @@ The accepted form is `YYYY-MM-DDThh:mm:ss`, then an optional fraction, then `Z` 
 - Fractions of any length are accepted and kept to the millisecond.
 - Lower-case `t` and `z` are accepted. Surrounding whitespace is trimmed.
 - Invalid dates (`2026-02-30`) are rejected. A leap second (`:60`) is read as `:59`.
+- A time that falls outside the years 0000..9999 once converted to UTC is rejected, since it couldn't be written back as a four-digit year.
 - `format_time` always writes UTC with milliseconds: `2026-12-15T18:30:00.000Z`.
 
 ### Writing
@@ -323,7 +332,7 @@ bool is_valid_type(std::string_view);
 - Compact output (the default) is what goes on the wire. `pretty = true` indents with two spaces.
 - Every message starts with `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`.
 - Values are escaped, so a callsign can't add markup.
-- The output says the same thing as the input but isn't byte-identical. Typed `<detail>` children come first (`contact`, `__group`, `track`, `remarks`), then the extras in their original order. Numbers are written in their shortest exact form, so `9999999.0` becomes `9999999`.
+- The output says the same thing as the input but isn't byte-identical. Typed `<detail>` children come first (`contact`, `__group`, `track`, `remarks`), then the extras in their original order. Other `<event>` children, such as a second `<detail>`, come after `<detail>`. Numbers are written in their shortest exact form, so `9999999.0` becomes `9999999`.
 - `make_position_report` builds what ATAK sends every few seconds per device: type `a-f-G-U-C`, how `m-g`, `time` = `start` = `at`, `stale` = `at + stale_after`, unknown height and errors, and a `<contact>` with the callsign.
 
 Output of [`examples/position_report.cpp`](examples/position_report.cpp):
@@ -616,14 +625,14 @@ Any static host works too. Serve `site/` as it is, with `.wasm` files as `applic
 ctest --test-dir build --output-on-failure
 ```
 
-36 Catch2 test cases, in five files:
+48 Catch2 test cases, in five files:
 
 | File | Cases | Covers |
 |---|---|---|
-| [`test_time.cpp`](tests/test_time.cpp) | 4 | `Z` times with and without fractions, numeric offsets, times CoT doesn't allow, formatting and round trips |
-| [`test_parse.cpp`](tests/test_parse.cpp) | 12 | A real ATAK report, unknown elements and attributes kept, malformed XML, non-events, missing attributes, `nan`/`inf`, DOCTYPE entities not expanded, second roots, repeated attributes, forbidden control characters |
-| [`test_validate.cpp`](tests/test_validate.cpp) | 7 | A fresh report is valid, the broken fixture reports each problem, type grammar, affiliation and dimension warnings, ranges, time order, detail checks |
-| [`test_write.cpp`](tests/test_write.cpp) | 5 | Fixtures survive parse → write → parse unchanged, compact single-line output, escaping, no empty `<detail>`, no invented attributes |
+| [`test_time.cpp`](tests/test_time.cpp) | 5 | `Z` times with and without fractions, numeric offsets, times CoT doesn't allow, offsets that leave years 0000..9999, formatting and round trips |
+| [`test_parse.cpp`](tests/test_parse.cpp) | 15 | A real ATAK report, unknown elements and attributes kept (including `event` and `point` attributes and a second `<detail>`), a warning for dropped nested markup, malformed XML, non-events, missing attributes, `nan`/`inf`/`+-5`, DOCTYPE entities not expanded, second roots, repeated attributes, forbidden control characters |
+| [`test_validate.cpp`](tests/test_validate.cpp) | 11 | A fresh report is valid, the broken fixture reports each problem, type grammar, affiliation and dimension warnings, ranges, time order, detail checks, absent callsign and course, forbidden control characters, out-of-range times, malformed extra fragments |
+| [`test_write.cpp`](tests/test_write.cpp) | 9 | Fixtures survive parse → write → parse unchanged, compact single-line output, escaping, no empty `<detail>`, no invented attributes on `__group`, `track` or `contact`, malformed extra fragments left out whole, unwritable times and control characters caught before writing |
 | [`test_net.cpp`](tests/test_net.cpp) | 8 | Endpoint parsing, stream framing (fed one byte at a time, `</event>` hidden in CDATA and comments, oversized and junk input), a TCP server that splits a message across reads, multicast loopback on a private group |
 
 **CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs on every push and pull request:

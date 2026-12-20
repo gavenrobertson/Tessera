@@ -330,7 +330,7 @@ int cmd_send(const Args& a) {
 
 std::string summary(const tessera::cot::ParseResult& r) {
     const auto& e = *r.event;
-    const auto callsign = e.detail.contact ? printable(e.detail.contact->callsign) : std::string("-");
+    const auto callsign = e.detail.contact && e.detail.contact->callsign ? printable(*e.detail.contact->callsign) : std::string("-");
     char pos[64];
     std::snprintf(pos, sizeof pos, "%.5f,%.5f", e.point.lat, e.point.lon);
     std::ostringstream out;
