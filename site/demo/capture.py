@@ -44,6 +44,14 @@ def run(args, **kw):
     return subprocess.run(args, capture_output=True, text=True, timeout=30, **kw)
 
 
+def stop(*procs):
+    """Kill and reap any of procs still running, so an error never leaves one behind."""
+    for p in procs:
+        if p is not None and p.poll() is None:
+            p.kill()
+            p.wait()
+
+
 def capture_tampers(tmp):
     out = []
     for tid, label, find, repl in TAMPERS:
@@ -63,21 +71,25 @@ def capture_tampers(tmp):
 def capture_multicast(tmp):
     listen = subprocess.Popen([str(TESSERA), "listen", "--count", "3"], stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, text=True)
-    time.sleep(0.6)
-    marker = tmp / "hostile_marker.xml"
-    shutil.copy(ROOT / "examples" / "hostile_marker.xml", marker)
-    sends = [
-        ["send", "--lat", "34.7304", "--lon", "-86.5861", "--callsign", "RAVEN-2", "--remarks", "on the ridge"],
-        ["send", "--lat", "34.7311", "--lon", "-86.5874", "--callsign", "RAVEN-2", "--remarks", "moving west"],
-        ["send", "--file", "hostile_marker.xml"],
-    ]
-    steps = []
-    for args in sends:
-        r = subprocess.run([str(TESSERA), *args], cwd=tmp, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                           text=True, timeout=30)
-        steps.append({"cmd": "tessera " + " ".join(quote(a) for a in args), "out": r.stdout.rstrip("\n").split("\n")})
-        time.sleep(0.5)
-    lines = listen.communicate(timeout=10)[0].rstrip("\n").split("\n")
+    try:
+        time.sleep(0.6)
+        marker = tmp / "hostile_marker.xml"
+        shutil.copy(ROOT / "examples" / "hostile_marker.xml", marker)
+        sends = [
+            ["send", "--lat", "34.7304", "--lon", "-86.5861", "--callsign", "RAVEN-2", "--remarks", "on the ridge"],
+            ["send", "--lat", "34.7311", "--lon", "-86.5874", "--callsign", "RAVEN-2", "--remarks", "moving west"],
+            ["send", "--file", "hostile_marker.xml"],
+        ]
+        steps = []
+        for args in sends:
+            r = subprocess.run([str(TESSERA), *args], cwd=tmp, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               text=True, timeout=30)
+            steps.append({"cmd": "tessera " + " ".join(quote(a) for a in args),
+                          "out": r.stdout.rstrip("\n").split("\n")})
+            time.sleep(0.5)
+        lines = listen.communicate(timeout=10)[0].rstrip("\n").split("\n")
+    finally:
+        stop(listen)
     return {"listen_cmd": "tessera listen --count 3", "listen_header": lines[0], "received": lines[1:], "sends": steps}
 
 
@@ -97,24 +109,30 @@ def capture_tls(tmp):
     server = subprocess.Popen(["openssl", "s_server", "-accept", port, "-cert", "server.pem", "-key", "server.key",
                                "-CAfile", "ca.pem", "-Verify", "1", "-verify_return_error", "-quiet"],
                               cwd=pki, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-    time.sleep(0.6)
-    args = ["listen", "--from", f"tls://localhost:{port}", "--cert", "user.pem", "--key", "user.key",
-            "--key-password", "atakatak", "--ca", "ca.pem", "--count", "1"]
-    client = subprocess.Popen([str(TESSERA), *args], cwd=pki, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    time.sleep(0.8)
-    server.stdin.write(marker)
-    server.stdin.flush()
-    ok = client.communicate(timeout=10)[0].rstrip("\n").split("\n")
-    server.kill()
+    client = None
+    try:
+        time.sleep(0.6)
+        args = ["listen", "--from", f"tls://localhost:{port}", "--cert", "user.pem", "--key", "user.key",
+                "--key-password", "atakatak", "--ca", "ca.pem", "--count", "1"]
+        client = subprocess.Popen([str(TESSERA), *args], cwd=pki, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                  text=True)
+        time.sleep(0.8)
+        server.stdin.write(marker)
+        server.stdin.flush()
+        ok = client.communicate(timeout=10)[0].rstrip("\n").split("\n")
+    finally:
+        stop(client, server)
 
     # The same server, but the client has no certificate.
     server = subprocess.Popen(["openssl", "s_server", "-accept", port, "-cert", "server.pem", "-key", "server.key",
                                "-CAfile", "ca.pem", "-Verify", "1", "-verify_return_error", "-quiet"],
                               cwd=pki, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True)
-    time.sleep(0.6)
-    nocert_args = ["listen", "--from", f"tls://localhost:{port}", "--ca", "ca.pem"]
-    r = run([str(TESSERA), *nocert_args], cwd=pki)
-    server.kill()
+    try:
+        time.sleep(0.6)
+        nocert_args = ["listen", "--from", f"tls://localhost:{port}", "--ca", "ca.pem"]
+        r = run([str(TESSERA), *nocert_args], cwd=pki)
+    finally:
+        stop(server)
     nocert = (r.stdout + r.stderr).rstrip("\n").split("\n")
 
     return {
