@@ -4,7 +4,7 @@
 #
 # Usage: takserver/setup.sh [WORKDIR]      (default: build-takserver)
 # Needs: git, Java 17, PostgreSQL 16 with PostGIS (postgresql-16-postgis-3),
-#        and sudo/root for the database role.
+#        openssl, and sudo/root for the database role.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WORK="$(realpath -m "${1:-build-takserver}")"
@@ -30,20 +30,39 @@ git -C "$WORK/src" -c user.name=local -c user.email=local@localhost tag -f -a "$
   clean bootWar bootJar shadowJar -x test)
 
 # 3. Database: the role and database TAK Server expects, then its schema.
-sudo -u postgres psql -q -c "DO \$\$ BEGIN CREATE ROLE martiuser LOGIN SUPERUSER INHERIT CREATEDB NOCREATEROLE; EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;"
-sudo -u postgres psql -q -c "ALTER ROLE martiuser PASSWORD 'tessera-demo';"
+#    martiuser is not a superuser. The schema needs the postgis and pgcrypto extensions,
+#    and postgis can only be created by a superuser, so postgres creates both first.
+#    The password is random, made here, and only written to the run folder's CoreConfig.xml.
+DB_PASSWORD="$(openssl rand -hex 16)"
+sudo -u postgres psql -q -c "DO \$\$ BEGIN CREATE ROLE martiuser LOGIN NOSUPERUSER INHERIT NOCREATEDB NOCREATEROLE; EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;"
+# Stdin, not -c, so the password doesn't show up in the process list.
+printf "ALTER ROLE martiuser LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '%s';\n" "$DB_PASSWORD" \
+  | sudo -u postgres psql -q
 sudo -u postgres createdb --owner=martiuser cot 2>/dev/null || true
+sudo -u postgres psql -q -d cot -c "CREATE EXTENSION IF NOT EXISTS postgis; CREATE EXTENSION IF NOT EXISTS pgcrypto;"
 
 # 4. Run folder: config, and certificates from TAK Server's own scripts.
 RUN="$WORK/run"
 mkdir -p "$RUN"
-cp "$HERE/CoreConfig.xml" "$RUN/CoreConfig.xml"
-if [ ! -f "$RUN/certs/files/ca.pem" ]; then
-  cp -r "$WORK/src/src/takserver-core/scripts/certs" "$RUN/"
-  (cd "$RUN/certs" && export STATE=AL CITY=Huntsville ORGANIZATIONAL_UNIT=Demo \
+(umask 077 && sed "s/TESSERA_DB_PASSWORD/$DB_PASSWORD/" "$HERE/CoreConfig.xml" > "$RUN/CoreConfig.xml")
+# Every file the steps below make. If any is missing (say a run stopped partway), all of
+# them are made again from a new CA, in a temporary folder that replaces certs/ only when
+# every step has worked.
+CERT_FILES="ca.pem truststore-root.jks localhost.jks"
+for c in RAVEN-2 RAVEN-3 TABLET admin; do CERT_FILES="$CERT_FILES $c.pem $c.key $c.p12"; done
+certs_complete() {
+  for f in $CERT_FILES; do [ -f "$RUN/certs/files/$f" ] || return 1; done
+}
+if ! certs_complete; then
+  rm -rf "$RUN/certs.new"
+  cp -r "$WORK/src/src/takserver-core/scripts/certs" "$RUN/certs.new"
+  (cd "$RUN/certs.new" && export STATE=AL CITY=Huntsville ORGANIZATIONAL_UNIT=Demo \
     && ./makeRootCa.sh --ca-name "Tessera Demo Root CA" \
     && ./makeCert.sh server localhost \
     && for c in RAVEN-2 RAVEN-3 TABLET admin; do ./makeCert.sh client "$c"; done)
+  rm -rf "$RUN/certs"
+  mv "$RUN/certs.new" "$RUN/certs"
+  certs_complete || { echo "setup.sh: certificate scripts did not make every expected file" >&2; exit 1; }
 fi
 (cd "$RUN" && java -jar "$(ls "$WORK"/src/src/takserver-schemamanager/build/libs/schemamanager-*-uber.jar | head -1)" upgrade)
 echo "Ready. Start it with: takserver/start.sh $WORK"

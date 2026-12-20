@@ -569,7 +569,9 @@ takserver/setup.sh
 takserver/start.sh
 ```
 
-You need git, Java 17, PostgreSQL 16 with PostGIS, and sudo for the database role. `setup.sh` clones and builds the server, creates its database, and makes a CA, a server certificate, and client certificates for RAVEN-2, RAVEN-3, TABLET and admin with TAK Server's own scripts. `start.sh` starts the config, messaging and API services and writes their logs to `build-takserver/run/`. The admin UI is at `https://localhost:8443`.
+You need git, Java 17, PostgreSQL 16 with PostGIS, and sudo for the database role. `setup.sh` clones and builds the server, creates its database, and makes a CA, a server certificate, and client certificates for RAVEN-2, RAVEN-3, TABLET and admin with TAK Server's own scripts. `start.sh` starts the config, messaging and API services, writes their logs to `build-takserver/run/`, and then gives the admin certificate the admin role with [`takserver/make-admin.sh`](takserver/make-admin.sh) (run it again by hand if `start.sh` says it timed out). To open the admin UI at `https://localhost:8443`, import `build-takserver/run/certs/files/admin.p12` into the browser with the password `atakatak`. The file uses legacy ciphers; [takserver/README.md](takserver/README.md) shows how to convert it if the browser refuses it.
+
+The database role `martiuser` is not a superuser, and its password is random, made by `setup.sh` and kept only in `build-takserver/run/CoreConfig.xml`.
 
 Certificates end up in `build-takserver/run/certs/files/`, which git ignores. The build problems hit on the way (Maven Central rate limits, release tagging, locale, admin UI lint, PostGIS) and their fixes are in [takserver/README.md](takserver/README.md).
 

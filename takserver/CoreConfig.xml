@@ -76,7 +76,7 @@
 	</subscription>
 
 	<repository enable="true" numDbConnections="200" primaryKeyBatchSize="500" insertionBatchSize="500">
-	  <connection url="jdbc:postgresql://127.0.0.1:5432/cot" username="martiuser" password="tessera-demo" />
+	  <connection url="jdbc:postgresql://127.0.0.1:5432/cot" username="martiuser" password="TESSERA_DB_PASSWORD" />
 	  <!-- <connection url="jdbc:postgresql://127.0.0.1:5432/cot" username="martiuser"
 	              sslEnabled="true" sslMode="verify-ca"
 	              sslCert="certs/files/martiuser.pem" sslKey="certs/files/martiuser.key.pk8"
