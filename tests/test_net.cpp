@@ -102,7 +102,64 @@ TEST_CASE("framer drops an event that grows past the limit") {
     f.feed("<event uid='x'>" + std::string(200, 'y'));
     CHECK_FALSE(f.next());
     CHECK(f.buffered() == 0);
+    f.feed("</event><event uid='ok'></event>");
+    CHECK(f.next() == "<event uid='ok'></event>");
+}
+
+TEST_CASE("framer ignores <event in comments and CDATA outside a frame") {
+    const std::string real = "<event uid='real'></event>";
+    const std::string next = "<event uid='next'></event>";
+    const std::string stream = "<!-- <event uid='fake'> -->" + real + "<![CDATA[<event uid='c'>]]>" +
+                               "<?pi <event uid='p'> ?>" + next;
+    for (const std::size_t chunk : {std::size_t{1}, std::size_t{5}, stream.size()}) {
+        INFO(chunk);
+        net::StreamFramer f;
+        std::vector<std::string> out;
+        for (std::size_t i = 0; i < stream.size(); i += chunk) {
+            f.feed(std::string_view(stream).substr(i, chunk));
+            while (auto m = f.next()) out.push_back(*m);
+        }
+        REQUIRE(out.size() == 2);
+        CHECK(out[0] == real);
+        CHECK(out[1] == next);
+        CHECK(f.buffered() == 0);
+    }
+}
+
+TEST_CASE("framer doesn't resync inside the CDATA of a dropped event") {
+    const std::string next = "<event uid='next'></event>";
+    const std::string stream = "<event uid='big'><remarks><![CDATA[" + std::string(100, 'x') +
+                               "<event uid='inner'></event>]]></remarks><!-- <event uid='c'> --></event>" +
+                               next;
+    for (const std::size_t chunk : {std::size_t{1}, std::size_t{9}, std::size_t{100}}) {
+        INFO(chunk);
+        net::StreamFramer f(64);
+        std::vector<std::string> out;
+        for (std::size_t i = 0; i < stream.size(); i += chunk) {
+            f.feed(std::string_view(stream).substr(i, chunk));
+            while (auto m = f.next()) out.push_back(*m);
+        }
+        REQUIRE(out.size() == 1);
+        CHECK(out[0] == next);
+        CHECK(f.buffered() == 0);
+    }
+}
+
+TEST_CASE("framer gives up on a dropped event that never closes") {
+    net::StreamFramer f(64);
+    f.feed("<event uid='x'><detail>");
+    f.feed(std::string(1000, 'y'));
+    CHECK_FALSE(f.next());
     f.feed("<event uid='ok'></event>");
+    CHECK(f.next() == "<event uid='ok'></event>");
+}
+
+TEST_CASE("framer drops an oversized unterminated comment and its rest") {
+    net::StreamFramer f(64);
+    f.feed("<!-- " + std::string(100, 'z'));
+    CHECK_FALSE(f.next());
+    CHECK(f.buffered() < 64);
+    f.feed("<event uid='hidden'></event> --><event uid='ok'></event>");
     CHECK(f.next() == "<event uid='ok'></event>");
 }
 
